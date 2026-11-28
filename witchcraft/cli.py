@@ -65,4 +65,4 @@ def get_completion_data() -> tuple[craft_cli.Dispatcher, dict[str, Any]]:
     """Get the app info for use with craft-cli's completion module."""
     app = create_app()
 
-    return app._create_dispatcher(), app.app_config  # noqa: SLF001
+    return app.get_completion_data()
