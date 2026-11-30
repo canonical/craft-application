@@ -13,13 +13,6 @@ allocate_ci() {
   echo localhost >&3
 }
 
-discard_ci() {
-  # Spread runs adhoc discard with the caller's environment (e.g. outer spread's
-  # PROJECT_PATH=/testcraft), not the inner spread.yaml's PROJECT_PATH=/root/proj.
-  # Removing /root/proj explicitly also covers aborted runs where backend-restore is skipped.
-  sudo rm -Rf /root/proj
-}
-
 case "$1" in
 allocate)
   if [ "$2" != "ci" ]; then
@@ -28,18 +21,12 @@ allocate)
   fi
   allocate_ci
   ;;
-discard)
-  # Only clean up on the CI backend; non-CI backends are no-ops here so discard never breaks.
-  if [ "$2" = "ci" ]; then
-    discard_ci
-  fi
-  ;;
 backend-restore)
   # Spread still runs project restore in $PROJECT_PATH afterwards, so recreate it empty.
   rm -Rf "$PROJECT_PATH"
   mkdir -p "$PROJECT_PATH"
   ;;
-backend-prepare | backend-prepare-each | backend-restore-each)
+discard | backend-prepare | backend-prepare-each | backend-restore-each)
   true
   ;;
 *)
