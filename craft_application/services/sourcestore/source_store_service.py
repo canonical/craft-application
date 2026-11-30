@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import time
+import warnings
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -108,7 +109,12 @@ class WorkflowData(MarshableModel):
 
 
 class SourceStoreService(base.AppService):
-    """Business logic for operation on sourcestore."""
+    """Business logic for operation on sourcestore.
+
+    EXPERIMENTAL: The interface of this service is experimental and
+    subject to change, pending the addition of the higher-level StoreService
+    that this should inherit from.
+    """
 
     def __init__(
         self,
@@ -119,6 +125,11 @@ class SourceStoreService(base.AppService):
         auth_file_fallback: bool = True,
         namespace: str | None = None,
     ) -> None:
+        warnings.warn(
+            f"The {self.__class__.__name__} is experimental and subject to change.",
+            category=UserWarning,
+            stacklevel=2,
+        )
         super().__init__(app, services)
         self._auth_file_fallback = auth_file_fallback
         sd_environment = get_sd_environment()
