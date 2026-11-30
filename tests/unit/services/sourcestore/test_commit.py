@@ -163,6 +163,7 @@ def test_commit_non_interactive(
     craft_publisher_gw_client_mock: MagicMock,
     fake_commit_workflow: CommitWorkflow,
     emitter: RecordingEmitter,
+    project_dir_git_repository: Path,
 ) -> None:
     project_name = fake_project.name
     fake_commit_workflow_id = "commit-workflow-id-213"
@@ -545,6 +546,7 @@ def test_commit_wait_for_operation_to_finish(
     craft_publisher_gw_client_mock: MagicMock,
     default_plane: Plane | None,
     emitter: RecordingEmitter,
+    project_dir_git_repository: Path,
 ) -> None:
     project_name = fake_project.name
     fake_commit_workflow_id = "commit-workflow-id-213"
@@ -646,6 +648,7 @@ def test_commit_timeout(
     craft_publisher_gw_client_mock: MagicMock,
     default_plane: Plane | None,
     emitter: RecordingEmitter,
+    project_dir_git_repository: Path,
 ) -> None:
     project_name = fake_project.name
     fake_commit_workflow_id = "commit-workflow-id-213"
