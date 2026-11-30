@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -35,13 +35,16 @@ from craft_store.publisher import (
     Remote,
 )
 
+if TYPE_CHECKING:
+    from craft_application.application import AppMetadata
+
 
 @pytest.fixture
 def fake_sourcestore_service_class():
     class FakeSourceStoreService(SourceStoreService):
         def __init__(
             self,
-            app: services.AppMetadata,
+            app: AppMetadata,
             services: services.ServiceFactory,
         ) -> None:
             super().__init__(app, services, ephemeral_credential_storage=True)

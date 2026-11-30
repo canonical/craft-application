@@ -641,7 +641,7 @@ class SourceStoreService(base.AppService):
         """Create a new buildset of the released Source Store channel."""
         plane = self._get_plane(plane)
         return [
-            buildset.buildset_id
+            buildset.entity_id
             for buildset in self._craft_publisher_gateway.create_buildset(
                 package_name=package_name,
                 plane=plane,
