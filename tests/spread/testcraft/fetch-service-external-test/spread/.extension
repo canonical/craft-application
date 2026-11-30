@@ -14,9 +14,10 @@ allocate_ci() {
 }
 
 discard_ci() {
-  # Spread runs adhoc discard without $PROJECT_PATH, so fall back to /root/proj.
-  # Removing it here also covers aborted runs where backend-restore is skipped.
-  sudo rm -Rf "${PROJECT_PATH:-/root/proj}"
+  # Spread runs adhoc discard with the caller's environment (e.g. outer spread's
+  # PROJECT_PATH=/testcraft), not the inner spread.yaml's PROJECT_PATH=/root/proj.
+  # Removing /root/proj explicitly also covers aborted runs where backend-restore is skipped.
+  sudo rm -Rf /root/proj
 }
 
 case "$1" in
