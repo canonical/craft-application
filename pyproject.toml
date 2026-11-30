@@ -7,7 +7,7 @@ dependencies = [
   "PyYaml>=6.0",
   "annotated-types>=0.6.0",
   "craft-archives>=2.2.0",
-  "craft-cli>=3.2.0",
+  "craft-cli>=3.5.0",
   "craft-grammar>=2.3.0",
   "craft-parts>=2.37.1",
   "craft-platforms>=0.12.0",
@@ -67,11 +67,12 @@ remote = [
 dev = [
   "coverage[toml]~=7.9",
   "craft-application[remote]",
+  "craft-cli[pytest]>=3.5.0",
   "hypothesis>=6.0",
   "jsonschema>=4.23.0",
   "pyfakefs~=6.1",
   "pytest==9.1.1",
-  "pytest-check==2.10.1",
+  "pytest-check==3.0.3",
   "pytest-cov==7.1.0",
   "pytest-freezer==0.4.9",
   "pytest-mock~=3.14",
@@ -111,7 +112,6 @@ docs-sphinx-stack = [
   "canonical-sphinx~=0.6",
   "myst-parser~=4.0",
   "packaging~=26.1",
-  "rst2html>=2020.7.4",
   "sphinx-autobuild>=2024.10.3",
   # "sphinx-config-options~=0.1",
   # "sphinx-contributor-listing~=0.1",
@@ -145,7 +145,7 @@ types = [
 ]
 
 [build-system]
-requires = ["setuptools==84.0.0", "setuptools_scm[toml]>=8.1"]
+requires = ["setuptools==84.2.1", "setuptools_scm[toml]>=8.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.codespell]
@@ -394,7 +394,7 @@ constraint-dependencies = [
   "lxml>=5.0",
   "markdown>=3.0",
   "markupsafe>=2.0",
-  "oauthlib>=4.0.0",
+  "oauthlib>=4.0.1",
   "protobuf>=5.0",
   "pynacl>=1.5",
   "pyparsing>=3.0.0",
