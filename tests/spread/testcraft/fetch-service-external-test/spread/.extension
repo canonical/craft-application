@@ -28,11 +28,10 @@ allocate)
   allocate_ci
   ;;
 discard)
-  if [ "$2" != "ci" ]; then
-    echo "unsupported backend $2" >&2
-    exit 1
+  # Only clean up on the CI backend; non-CI backends are no-ops here so discard never breaks.
+  if [ "$2" = "ci" ]; then
+    discard_ci
   fi
-  discard_ci
   ;;
 backend-restore)
   # Spread still runs project restore in $PROJECT_PATH afterwards, so recreate it empty.
