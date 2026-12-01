@@ -380,6 +380,7 @@ class CancelFailedError(RemoteBuildError):
         logpath_report: bool = True,
         reportable: bool = True,
         retcode: int = 1,
+        doc_slug: str | None = None,
     ) -> None:
         if len(builds) == 1:
             message = "Build could not be cancelled."
@@ -396,6 +397,7 @@ class CancelFailedError(RemoteBuildError):
             logpath_report=logpath_report,
             reportable=reportable,
             retcode=retcode,
+            doc_slug=doc_slug,
         )
 
 
