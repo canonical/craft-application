@@ -614,7 +614,7 @@ class StoreRemoteExistsError(CraftError):
         )
 
 
-class StoreRemoteUnvailableError(CraftError):
+class StoreRemoteUnavailableError(CraftError):
     """Error raised if 'store' remote is not available."""
 
     def __init__(self, name: str) -> None:

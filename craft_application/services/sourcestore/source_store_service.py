@@ -58,7 +58,7 @@ from craft_application.errors import (
     ProjectIsNotRepositoryError,
     RepositoryWithoutOriginError,
     StoreRemoteExistsError,
-    StoreRemoteUnvailableError,
+    StoreRemoteUnavailableError,
 )
 from craft_application.git import (
     Commit,
@@ -502,7 +502,7 @@ class SourceStoreService(base.AppService):
                 package_name=package_name,
                 plane=plane,
             )
-        except StoreRemoteUnvailableError:
+        except StoreRemoteUnavailableError:
             emit.debug(f"Store hasn't returned requested remote: {STORE_REMOTE_NAME!r}")
             raise
         else:
@@ -872,4 +872,4 @@ def _get_store_repository(
     for remote in remotes:
         if remote.name == STORE_REMOTE_NAME and remote.remote_type == "store":
             return remote
-    raise StoreRemoteUnvailableError(package_name)
+    raise StoreRemoteUnavailableError(package_name)

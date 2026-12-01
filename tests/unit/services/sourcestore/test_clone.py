@@ -156,7 +156,7 @@ def test_clone_no_store(
     channel = "test/edge"
     craft_publisher_gw_client_mock.get_remotes.return_value = []
     with pytest.raises(
-        errors.StoreRemoteUnvailableError,
+        errors.StoreRemoteUnavailableError,
         match=f"Package {project_name!r} does not have store remote.",
     ):
         source_store.clone(
