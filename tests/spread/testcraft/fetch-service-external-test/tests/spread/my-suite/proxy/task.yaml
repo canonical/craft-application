@@ -17,5 +17,5 @@ execute: |
   test "$(lxc config get core.proxy_ignore_hosts)" = "$no_proxy"
 
   # Bound each attempt so a stalled upstream/egress proxy request fails fast instead of hitting spread's 10m kill-timeout.
-  curl -fsS --max-time 5 --retry 3 --retry-all-errors https://snapcraft.io/ -o /dev/null
+  curl -fsS --max-time 5 --retry 3 --retry-connrefused --retry-max-time 20 https://snapcraft.io/ -o /dev/null
   apt-get install --yes hello
