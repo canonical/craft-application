@@ -173,6 +173,7 @@ class LifecycleService(base.AppService):
             )
             set_plugin_group(plugin_group)
         self._lcm = self._init_lifecycle_manager()
+        self._services.get("project").update_project_environment(self._lcm.project_info)
         callbacks.register_post_step(self.post_prime, step_list=[Step.PRIME])
         callbacks.register_configure_overlay(repositories.enable_overlay_eol)
 
@@ -291,6 +292,7 @@ class LifecycleService(base.AppService):
                 ignore_local_sources=source_ignore_patterns,
                 ignore_outdated=ignore_outdated,
                 parallel_build_count=util.get_parallel_build_count(self._app.name),
+                project_name=self._project.name,
                 project_vars=project_service.project_vars,
                 track_stage_packages=True,
                 partitions=project_service.partitions,
