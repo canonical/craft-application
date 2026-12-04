@@ -2,15 +2,30 @@ summary: Testcraft can build on armhf on an arm64 runner
 
 priority: 100
 
+# This needs an arm64 host that can run armhf containers, so it only runs on
+# arm64 systems.
 systems:
   - ubuntu-24.04-arm-64
 
 execute: |
+  test "$(dpkg --print-architecture)" = "arm64"
+
   # Configure testcraft to build on armhf
   export CRAFT_BUILD_ON=armhf
 
   testcraft pack --verbosity=debug
-  test -f built-on-armhf-0.1-platform-independent.testcraft
+  artifact=built-on-armhf-0.1-platform-independent.testcraft
+  test -f "${artifact}"
+
+  # The part records the architecture of the environment it was built in. If
+  # CRAFT_BUILD_ON is ignored, the build runs in an arm64 environment instead.
+  build_arch="$(tar --extract --xz --to-stdout --file="${artifact}" ./build-arch)"
+  echo "Built in an environment for: ${build_arch}"
+  test "${build_arch}" = "armhf"
+
+  craft_build_on="$(tar --extract --xz --to-stdout --file="${artifact}" ./craft-arch-build-on)"
+  echo "CRAFT_ARCH_BUILD_ON in the build: ${craft_build_on}"
+  test "${craft_build_on}" = "armhf"
 
 restore: |
   testcraft clean

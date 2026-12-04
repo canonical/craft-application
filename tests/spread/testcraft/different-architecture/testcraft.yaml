@@ -14,3 +14,7 @@ parts:
     override-build: |
       echo -e "#!/bin/bash\necho Hello, world!" > $CRAFT_PART_INSTALL/hello
       chmod a+x $CRAFT_PART_INSTALL/hello
+      # Record the architecture of the build environment so the spread test
+      # can check that the build really ran on armhf.
+      dpkg --print-architecture > "$CRAFT_PART_INSTALL/build-arch"
+      echo "${CRAFT_ARCH_BUILD_ON}" > "$CRAFT_PART_INSTALL/craft-arch-build-on"
