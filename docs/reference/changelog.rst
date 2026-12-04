@@ -22,10 +22,13 @@ Bug fixes
 =========
 
 - The ``--use-lxd`` option now takes priority over ``CRAFT_BUILD_ENVIRONMENT=host``.
+- Download progress bars from the ``RequestService`` now show their sizes in bytes.
 - When a remote build can't create its Launchpad repository, the original error is
   now reported instead of a misleading "Could not find repository" error.
 - A platform, or the whole ``platforms`` key, defined as a string or list now raises a
   validation error instead of an internal error.
+- ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
+  a ``docs_url``.
 
 Documentation
 =============
