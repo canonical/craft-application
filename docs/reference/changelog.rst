@@ -24,8 +24,7 @@ Bug fixes
 - The ``--use-lxd`` option now takes priority over ``CRAFT_BUILD_ENVIRONMENT=host``.
 - When a remote build can't create its Launchpad repository, the original error is
   now reported instead of a misleading "Could not find repository" error.
-- ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
-  a ``docs_url``.
+- All errors with custom arguments now accept a ``doc_slug``.
 
 Documentation
 =============

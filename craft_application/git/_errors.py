@@ -20,6 +20,6 @@ from craft_cli.errors import CraftError
 class GitError(CraftError):
     """Git is not working as expected."""
 
-    def __init__(self, details: str) -> None:
+    def __init__(self, details: str, *, doc_slug: str | None = None) -> None:
         brief = "Git operation failed."
-        super().__init__(message=brief, details=details)
+        super().__init__(message=brief, details=details, doc_slug=doc_slug)
