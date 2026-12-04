@@ -31,6 +31,8 @@ Bug fixes
 
 - When a remote build can't create its Launchpad repository, the original error is
   now reported instead of a misleading "Could not find repository" error.
+- ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
+  a ``docs_url``.
 
 Documentation
 =============
