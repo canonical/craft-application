@@ -161,25 +161,28 @@ class RemoteBuild(ExtensibleCommand):
             )
             builds = builder.start_builds(project_dir, **build_args)
 
-        try:
-            returncode = self._monitor_and_complete(builds=builds)
-        except KeyboardInterrupt:
-            if emit.confirm("Cancel builds?", default=True):
+        while True:
+            try:
+                returncode = self._monitor_and_complete(builds=builds)
+            except KeyboardInterrupt:  # noqa: PERF203 (only loops on user interrupt)
+                if not emit.confirm("Cancel builds?", default=True):
+                    # The builds are still running, so keep monitoring them.
+                    continue
                 emit.progress("Cancelling builds.")
                 builder.cancel_builds()
                 emit.progress("Cleaning up")
                 builder.cleanup()
-            returncode = 0
-        except TimeoutError:
-            resume_command = f"{self._app.name} remote-build --recover"
-            emit.message(
-                f"Timed out waiting for build.\nTo resume, run {resume_command!r}"
-            )
-            return 75  # os.EX_TEMPFAIL
-        else:
-            emit.progress("Cleaning up")
-            builder.cleanup()
-        return returncode
+                return 0
+            except TimeoutError:
+                resume_command = f"{self._app.name} remote-build --recover"
+                emit.message(
+                    f"Timed out waiting for build.\nTo resume, run {resume_command!r}"
+                )
+                return 75  # os.EX_TEMPFAIL
+            else:
+                emit.progress("Cleaning up")
+                builder.cleanup()
+                return returncode
 
     def _monitor_and_complete(self, *, builds: Collection[Build]) -> int:
         """Monitor the builds and complete them when done.
