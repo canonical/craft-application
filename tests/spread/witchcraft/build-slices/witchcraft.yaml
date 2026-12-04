@@ -6,7 +6,7 @@ description: Exercise build-slices.
 
 platforms:
   platform-independent:
-    build-on: [amd64]
+    build-on: [amd64, arm64]
     build-for: [amd64]
 
 # declare root-level build slices

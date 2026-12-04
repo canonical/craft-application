@@ -3,8 +3,8 @@ summary: Project missing a recommended version field.
 
 base: ubuntu@24.04
 platforms:
-  amd64:
-    build-on: [amd64]
+  platform1:
+    build-on: [amd64, arm64]
     build-for: [amd64]
 parts:
   nil-part:
