@@ -1551,4 +1551,4 @@ For a complete list of commits, check out the `2.7.0`_ release on GitHub.
 .. _7.4.1: https://github.com/canonical/craft-application/releases/tag/7.4.1
 .. _7.5.0: https://github.com/canonical/craft-application/releases/tag/7.5.0
 .. _7.5.1: https://github.com/canonical/craft-application/releases/tag/7.5.1
-.. _7.6.0: https://github.com/canonical/craft-application/releases/tag/7.5.2
+.. _7.6.0: https://github.com/canonical/craft-application/releases/tag/7.6.0
