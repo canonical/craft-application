@@ -73,6 +73,11 @@ backends:
           workers: 4
           memory: 4G
           storage: 20G
+      - ubuntu-26.04-arm-64:
+          image: snapd-spread/ubuntu-26.04-arm-64
+          workers: 4
+          memory: 4G
+          storage: 20G
 
   openstack-arm-dev:
     type: openstack
