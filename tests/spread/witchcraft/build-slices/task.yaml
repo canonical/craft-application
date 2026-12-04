@@ -11,7 +11,8 @@ execute: |
 
   # verify the build slices produced something
   mkdir output
-  tar --extract --file build-slices-1.0-platform-independent.witchcraft --directory output
+  arch=$(dpkg --print-architecture)
+  tar --extract --file "build-slices-1.0-${arch}.witchcraft" --directory output
   test -f output/os-release
   grep '^NAME="Ubuntu"' output/os-release
 

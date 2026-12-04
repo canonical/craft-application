@@ -2,6 +2,7 @@ summary: Testcraft can build on armhf on an arm64 runner
 
 # testcraft is not published in the Snap Store, so it cannot be installed
 # inside a different-architecture managed container during CI.
+# https://github.com/canonical/craft-application/issues/1308
 manual: true
 
 priority: 100
