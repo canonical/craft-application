@@ -47,10 +47,8 @@ jobs:
         include:
           - arch: amd64
             spread: "openstack:"
-            pro-tests: true
           - arch: arm64
             spread: "openstack-arm:"
-            pro-tests: false
 
     steps:
       - name: Cleanup job workspace
@@ -75,7 +73,6 @@ jobs:
           spread ${{ matrix.spread }}
 
       - name: Run Ubuntu Pro spread tests
-        if: matrix.pro-tests
         env:
           UBUNTU_PRO_TOKEN: ${{ secrets.UBUNTU_PRO_TOKEN }}
         run: |
@@ -88,7 +85,7 @@ jobs:
               exit 0
             fi
           fi
-          spread openstack:tests/spread/pro/
+          spread ${{ matrix.spread }}tests/spread/pro/
 
       - name: Discard spread workers
         if: always()
