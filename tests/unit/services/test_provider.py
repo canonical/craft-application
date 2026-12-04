@@ -358,6 +358,14 @@ def test_setup_snaps_skips_injection_on_arch_mismatch(
         stdout="{}",
         occurrences=1000,
     )
+    monkeypatch.setattr(
+        provider,
+        "_REQUESTED_SNAPS",
+        {
+            "core24": Snap(name="core24", channel=None),
+            "other": Snap(name="other", channel="latest/edge"),
+        },
+    )
     monkeypatch.setenv("SNAP_NAME", "testcraft")
     monkeypatch.setenv("SNAP_INSTANCE_NAME", "testcraft")
     monkeypatch.setenv("SNAP", "/snap/testcraft/x1")
@@ -374,12 +382,14 @@ def test_setup_snaps_skips_injection_on_arch_mismatch(
     injected_snaps = [s for s in service.snaps if s.channel is None]
     if expect_injection:
         assert injected_snaps, "Expected snap injection but no injected snaps found"
+        assert Snap(name="core24", channel=None) in service.snaps
     else:
         assert not injected_snaps, "Expected no snap injection but injected snaps found"
         assert (
             Snap(name="testcraft", channel="latest/stable", classic=True)
             in service.snaps
         )
+    assert Snap(name="other", channel="latest/edge") in service.snaps
 
 
 @pytest.mark.parametrize(
