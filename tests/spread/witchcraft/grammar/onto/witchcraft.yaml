@@ -7,10 +7,10 @@ description: |
 
 platforms:
   platform1:
-    build-on: amd64
+    build-on: [amd64, arm64]
     build-for: riscv64
   platform2:
-    build-on: amd64
+    build-on: [amd64, arm64]
     build-for: s390x
 
 parts:
@@ -20,13 +20,19 @@ parts:
     # grammar-only string
     source:
       - on amd64 to riscv64: on-amd64-to-riscv64
+      - on arm64 to riscv64: on-amd64-to-riscv64
       - on amd64 to s390x: on-amd64-to-s390x
+      - on arm64 to s390x: on-amd64-to-s390x
 
     # grammar dictionary
     organize:
       - on amd64 to riscv64:
           hello-world-riscv64.txt: hello-world.txt
+      - on arm64 to riscv64:
+          hello-world-riscv64.txt: hello-world.txt
       - on amd64 to s390x:
+          hello-world-s390x.txt: hello-world.txt
+      - on arm64 to s390x:
           hello-world-s390x.txt: hello-world.txt
 
 
@@ -35,7 +41,11 @@ parts:
       - HELLO: hello
       - on amd64 to riscv64:
         - ARCH: riscv64
+      - on arm64 to riscv64:
+        - ARCH: riscv64
       - on amd64 to s390x:
+        - ARCH: s390x
+      - on arm64 to s390x:
         - ARCH: s390x
 
     override-build: |
