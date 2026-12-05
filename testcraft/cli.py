@@ -19,6 +19,7 @@ from typing import Any
 
 import craft_application
 import craft_cli
+from craft_application.commands import get_extensions_command_group
 from craft_application.commands.lifecycle import (
     TestCommand,
 )
@@ -29,8 +30,17 @@ from testcraft.commands import LintCommand, StateCommand
 from testcraft.services import register_services
 
 
+def register_extensions() -> None:
+    """Register Testcraft's extensions."""
+    craft_application.services.ExtensionService.register(
+        "testcraft-extension", "TestcraftExtension", module="testcraft.extensions"
+    )
+
+
 def register_commands(app: craft_application.Application) -> None:
     """Register extra commands for testcraft."""
+    extensions_group = get_extensions_command_group()
+    app.add_command_group(extensions_group.name, extensions_group.commands)
     app.add_command_group("Lifecycle", [TestCommand], ordered=True)
     app.add_command_group("Other", [LintCommand])
     app.add_command_group("State", [StateCommand])
@@ -43,6 +53,7 @@ def create_app() -> craft_application.Application:
     This function is where the app should be configured before running it.
     """
     register_services()
+    register_extensions()
     services = craft_application.ServiceFactory(app=TESTCRAFT)
 
     # Inject the core24 snap from the host instead of downloading it from the store.
