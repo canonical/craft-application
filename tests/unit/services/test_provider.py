@@ -901,10 +901,9 @@ def test_load_bashrc(emitter):
     bashrc = pkgutil.get_data("craft_application", "misc/instance_bashrc")
     assert bashrc is not None
     assert bashrc.decode("UTF-8").startswith("#!/bin/bash")
-    with pytest.raises(AssertionError):
-        emitter.assert_debug(
-            "Could not find the bashrc file in the craft-application package"
-        )
+    emitter.assert_no_debug(
+        "Could not find the bashrc file in the craft-application package"
+    )
 
 
 @pytest.mark.parametrize("allow_unstable", [True, False])
