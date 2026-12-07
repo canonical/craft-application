@@ -149,11 +149,13 @@ class ProviderService(base.AppService):
         for snap in _REQUESTED_SNAPS.values():
             if snap.channel is None and not host_arch_matches:
                 emit.debug(
-                    f"Skipping injection of {snap.name!r} because the host architecture "
-                    "does not match the build-on architecture."
+                    f"Setting {snap.name!r} to be installed from the 'stable' channel "
+                    "because the host architecture does not match the build-on "
+                    "architecture."
                 )
-                continue
-            self.snaps.append(snap)
+                self.snaps.append(Snap(name=snap.name, classic=snap.classic))
+            else:
+                self.snaps.append(snap)
 
         if is_snappy and host_arch_matches:
             # use the aliased name of the snap when injecting

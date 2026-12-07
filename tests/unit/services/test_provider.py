@@ -385,6 +385,7 @@ def test_setup_snaps_skips_injection_on_arch_mismatch(
         assert Snap(name="core24", channel=None) in service.snaps
     else:
         assert not injected_snaps, "Expected no snap injection but injected snaps found"
+        assert Snap(name="core24") in service.snaps
         assert (
             Snap(name="testcraft", channel="latest/stable", classic=True)
             in service.snaps
