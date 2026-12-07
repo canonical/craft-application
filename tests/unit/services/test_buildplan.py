@@ -18,7 +18,6 @@
 import collections
 from collections.abc import Collection
 from typing import Literal
-from unittest import mock
 
 import craft_platforms
 import pytest
@@ -51,6 +50,32 @@ def test_plan_empty(
     mocker.patch.object(build_plan_service, "create_build_plan", return_value=[])
     with pytest.raises(EmptyBuildPlanError):
         build_plan_service.plan()
+
+
+def test_plan_uses_configured_build_on(
+    build_plan_service: BuildPlanService,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: pytest_mock.MockFixture,
+):
+    monkeypatch.setenv("CRAFT_BUILD_ON", "armhf")
+    mocker.patch.object(
+        craft_platforms.DebianArchitecture,
+        "from_host",
+        return_value=craft_platforms.DebianArchitecture.ARM64,
+    )
+    mock_create_build_plan = mocker.patch.object(
+        build_plan_service,
+        "create_build_plan",
+        return_value=[mocker.sentinel.build],
+    )
+
+    build_plan_service.plan()
+
+    mock_create_build_plan.assert_called_once_with(
+        platforms=None,
+        build_for=None,
+        build_on=[craft_platforms.DebianArchitecture.ARMHF],
+    )
 
 
 _base = DistroBase("", "")
@@ -551,12 +576,8 @@ def test_create_build_plan_build_on_filter(
         build_on=[build_on],
     )
 
-    assert (
-        mock.call(
-            "trace",
-            f"No build-on filter set, using the default of {[fake_host_architecture.value]}",
-        )
-        not in emitter.interactions
+    emitter.assert_no_trace(
+        f"No build-on filter set, using the default of {[fake_host_architecture.value]}"
     )
 
     check_plan(
@@ -581,12 +602,8 @@ def test_create_build_plan_build_on_filter_platform_independent(
         build_on=[build_on],
     )
 
-    assert (
-        mock.call(
-            "trace",
-            f"No build-on filter set, using the default of {[fake_host_architecture.value]}",
-        )
-        not in emitter.interactions
+    emitter.assert_no_trace(
+        f"No build-on filter set, using the default of {[fake_host_architecture.value]}"
     )
 
     check_plan(

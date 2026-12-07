@@ -69,7 +69,7 @@ def entry_points_faker():
         for entry_point_name, module_name, configure_func in entry_points:
             entry_points_txt += f"{entry_point_name} = {module_name}\n"
             module = ModuleType(module_name)
-            module.configure = configure_func  # ty: ignore[unresolved-attribute]
+            module.configure = configure_func  # ty: ignore[missing-attribute]
             sys.modules[module_name] = module
 
         class FakeDistribution(Distribution):
@@ -112,8 +112,7 @@ def test_app_no_plugins(monkeypatch, app_metadata, fake_services, emitter):
     app = Application(app_metadata, fake_services)
     app._setup_logging()
     app._load_plugins()
-    with pytest.raises(AssertionError):
-        emitter.assert_debug("Loading app plugin .*", regex=True)
+    emitter.assert_no_debug("Loading app plugin .*", regex=True)
 
 
 @pytest.mark.usefixtures("fake_project_file")
