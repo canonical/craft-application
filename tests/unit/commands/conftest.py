@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import pathlib
 from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock
 
@@ -67,3 +68,13 @@ def default_plane(request: pytest.FixtureRequest) -> Plane | None:
     if plane := request.param:
         plane = Plane.from_str(plane)
     return cast(Plane | None, plane)
+
+
+@pytest.fixture
+def sourcestore_data_dir() -> pathlib.Path:
+    return (
+        pathlib.Path(__file__).parent.parent.parent.parent
+        / "tests"
+        / "data"
+        / "sourcestore"
+    )

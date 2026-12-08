@@ -1,6 +1,6 @@
 #  This file is part of craft-application.
 #
-#  Copyright 2024 Canonical Ltd.
+#  Copyright 2024-2026 Canonical Ltd.
 #
 #  This program is free software: you can redistribute it and/or modify it
 #  under the terms of the GNU Lesser General Public License version 3, as
@@ -8,23 +8,27 @@
 #
 #  This program is distributed in the hope that it will be useful, but WITHOUT
 #  ANY WARRANTY; without even the implied warranties of MERCHANTABILITY,
-#  SATISFACTORY QUALITY, or FITNESS FOR A PARTICULAR PURPOSE.
+#  SATISFACTORY QUALITY, or A PARTICULAR PURPOSE.
 #  See the GNU Lesser General Public License for more details.
 #
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+"""Unit tests for Source Store commands."""
+
 import argparse
+import json
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from textwrap import dedent
-from typing import cast
-from unittest.mock import MagicMock, call
+from typing import Any, cast
+from unittest.mock import MagicMock, Mock, call
 
 import pytest
 import pytest_mock
 import requests
-from craft_application import models
+from craft_application import application, errors, models, services
+from craft_application.commands import source_store
 from craft_application.commands.source_store import (
     _EMPTY_ITEM,
     BuildSetLogsCommand,
@@ -46,6 +50,7 @@ from craft_application.services.sourcestore.source_store_service import (
 )
 from craft_application.util import get_hostname
 from craft_application.util.cli import format_timestamp
+from craft_cli.pytest_plugin import RecordingEmitter
 from craft_store.creds import DeveloperToken
 from craft_store.errors import CredentialsAlreadyAvailable, StoreServerError
 from craft_store.models import Plane
@@ -58,7 +63,10 @@ from craft_store.publisher import (
     Error,
     Logs,
     Platform,
+    Releases,
+    Revision,
     SourceStoreOperationStatus,
+    StoreEntityReference,
     Trigger,
 )
 
@@ -966,3 +974,276 @@ def test_buildset_logs_command_download(
           - buildset-a-amd64-report.json
     """).strip()
     emitter.assert_message(expected_message)
+
+
+def get_create_buildset_command_args(
+    *,
+    channel: str = "test/edge",
+    plane: Plane | None = None,
+) -> argparse.Namespace:
+    return argparse.Namespace(channel=channel, plane=plane)
+
+
+@pytest.fixture
+def create_buildset_command(
+    app_metadata: application.AppMetadata,
+    fake_services: services.ServiceFactory,
+    fake_project: models.Project,
+) -> source_store.CreateBuildsetCommand:
+    fake_services.get("project").set(fake_project)  # ty: ignore[missing-attribute]
+    return source_store.CreateBuildsetCommand(
+        {
+            "app": app_metadata,
+            "services": fake_services,
+        }
+    )
+
+
+def test_create_buildset_no_buildsets_created(
+    create_buildset_command: source_store.CreateBuildsetCommand,
+    craft_publisher_gw_client_mock: Mock,
+    emitter: RecordingEmitter,
+) -> None:
+    args = get_create_buildset_command_args()
+    craft_publisher_gw_client_mock.create_buildset.return_value = []
+    assert create_buildset_command.run(args) is None, "Command executed with problems"
+    emitter.assert_message("No buildsets were created")
+
+
+def test_create_buildset_single_buildset(
+    create_buildset_command: source_store.CreateBuildsetCommand,
+    craft_publisher_gw_client_mock: Mock,
+    default_plane: Plane | None,
+    emitter: RecordingEmitter,
+) -> None:
+    test_buildset = "test-buildset"
+    args = get_create_buildset_command_args(plane=default_plane)
+    craft_publisher_gw_client_mock.create_buildset.return_value = [
+        StoreEntityReference(id=test_buildset),
+    ]
+    assert create_buildset_command.run(args) is None, "Command executed with problems"
+    emitter.assert_message(
+        f"Run '{create_buildset_command._app.name} buildsets "
+        f"--buildset-id {source_store._shorten_str(test_buildset)} --channel "
+        f"{args.channel}' to track the binary releases"
+    )
+
+
+def test_create_buildset_multiple_buildsets(
+    create_buildset_command: source_store.CreateBuildsetCommand,
+    craft_publisher_gw_client_mock: Mock,
+    emitter: RecordingEmitter,
+) -> None:
+    test_buildsets = ["1buildset", "2buildset", "3buildset"]
+    args = get_create_buildset_command_args()
+    craft_publisher_gw_client_mock.create_buildset.return_value = [
+        StoreEntityReference(id=test_buildset) for test_buildset in test_buildsets
+    ]
+    assert create_buildset_command.run(args) is None, "Command executed with problems"
+    emitter.assert_debug(f"Created {len(test_buildsets)} buildsets")
+    emitter.assert_progress(
+        "Run following commands to track the binary releases:\n",
+        permanent=True,
+    )
+    emitter.assert_message(
+        "\n".join(
+            f"  {create_buildset_command._app.name} buildsets"
+            f" --buildset-id {source_store._shorten_str(test_buildset)}"
+            f" --channel {args.channel}"
+            for test_buildset in test_buildsets
+        )
+    )
+
+
+def get_args(*, channel: str = "craft/edge", plane: str | None) -> list[str]:
+    args = ["--channel", channel]
+    if plane:
+        args.extend(["--plane", plane])
+    return args
+
+
+@pytest.mark.parametrize(
+    "plane",
+    ["craft/public", "craft/security", "a/b", "ubuntu/test"],
+)
+def test_parsing_plane_arg(
+    create_buildset_command: source_store.CreateBuildsetCommand,
+    plane: str,
+) -> None:
+    parser = argparse.ArgumentParser()
+    create_buildset_command.fill_parser(parser)
+
+    parsed = parser.parse_args(get_args(plane=plane))
+    assert isinstance(parsed.plane, source_store.Plane)
+
+
+@pytest.mark.parametrize(
+    "incorrect_plane",
+    ["craft", "  ", "ubuntu", "a/b/c"],
+)
+def test_rejecting_incorrect_plane_arg(
+    create_buildset_command: source_store.CreateBuildsetCommand,
+    incorrect_plane: str,
+) -> None:
+    parser = argparse.ArgumentParser()
+    create_buildset_command.fill_parser(parser)
+
+    with pytest.raises(
+        errors.IncorrectPlaneSpecifiedError,
+        match=f"Incorrect plane {incorrect_plane!r} specified",
+    ):
+        _ = parser.parse_args(get_args(plane=incorrect_plane))
+
+
+def get_status_command_args(
+    *,
+    package_name: str,
+) -> argparse.Namespace:
+    return argparse.Namespace(name=package_name)
+
+
+@pytest.fixture
+def fake_bin_releases(sourcestore_data_dir: Path) -> dict[str, Any]:
+    return cast(
+        dict[str, Any],
+        json.loads((sourcestore_data_dir / "status_bin_response.json").read_text()),
+    )
+
+
+@pytest.fixture
+def fake_rock_releases(sourcestore_data_dir: Path) -> dict[str, Any]:
+    return cast(
+        dict[str, Any],
+        json.loads((sourcestore_data_dir / "status_rock_response.json").read_text()),
+    )
+
+
+@pytest.fixture
+def fake_releases(fake_bin_releases: dict[str, Any]) -> Releases:
+    return Releases.model_validate(fake_bin_releases)
+
+
+@pytest.fixture
+def status_command(
+    app_metadata: application.AppMetadata,
+    fake_services: services.ServiceFactory,
+) -> source_store.StatusCommand:
+    return source_store.StatusCommand(
+        {
+            "app": app_metadata,
+            "services": fake_services,
+        }
+    )
+
+
+def test_status_command(
+    fake_project: models.Project,
+    status_command: source_store.StatusCommand,
+    craft_publisher_gw_client_mock: Mock,
+    fake_releases: Releases,
+) -> None:
+    args = get_status_command_args(package_name=fake_project.name)
+    craft_publisher_gw_client_mock.list_releases.return_value = fake_releases
+    assert status_command.run(args) is None, "Command executed with problems"
+
+
+def test_generating_version_map(
+    fake_project: models.Project,
+    status_command: source_store.StatusCommand,
+    craft_publisher_gw_client_mock: Mock,
+    fake_rock_releases: dict[str, Any],
+) -> None:
+    bin_releases = Releases.model_validate(fake_rock_releases)
+    bin_revision = bin_releases.revisions[0]
+    assert isinstance(bin_revision, Revision)
+    assert bin_revision.craft is not None
+    assert bin_revision.craft.commit == "rock-sha-full", "Commit was not discovered"
+    version_map = status_command._create_version_map(releases=bin_releases)
+    assert len(version_map) == 1
+    _bin_release = version_map[("latest/edge", "amd64")]
+    assert _bin_release.revision == "1"
+    assert _bin_release.arch == "amd64"
+
+
+def test_populating_channel_data_single_release(
+    fake_project: models.Project,
+    status_command: source_store.StatusCommand,
+    craft_publisher_gw_client_mock: Mock,
+    fake_rock_releases: dict[str, Any],
+) -> None:
+    bin_releases = Releases.model_validate(fake_rock_releases)
+    bin_revision = bin_releases.revisions[0]
+    assert isinstance(bin_revision, Revision)
+    assert bin_revision.craft is not None
+    assert bin_revision.craft.commit == "rock-sha-full", "Commit was not discovered"
+    version_map = status_command._populate_channel_data(releases=bin_releases)
+    assert len(version_map) == 4
+
+    assert version_map == [
+        [
+            "latest",  # Track
+            "amd64",  # Arch
+            "stable",  # Channel
+            "-",  # Version
+            "-",  # Revision
+            "-",  # Commit
+            "-",  # Progress
+            "-",  # Expire at
+        ],
+        [
+            "",
+            "",
+            "candidate",
+            "-",
+            "-",
+            "-",
+            "-",
+            "-",
+        ],
+        [
+            "",
+            "",
+            "beta",
+            "-",
+            "-",
+            "-",
+            "-",
+            "-",
+        ],
+        [
+            "",
+            "",
+            "edge",
+            "-",
+            "1",
+            "rock-sh",
+            "-",
+            "-",
+        ],
+    ]
+
+
+@pytest.fixture
+def expected_bin_status_map(sourcestore_data_dir: Path) -> str:
+    return (sourcestore_data_dir / "status_bin_output.txt").read_text().rstrip()
+
+
+def test_populating_channel_data_complex_releases(
+    fake_project: models.Project,
+    status_command: source_store.StatusCommand,
+    craft_publisher_gw_client_mock: Mock,
+    emitter: RecordingEmitter,
+    fake_bin_releases: dict[str, Any],
+    expected_bin_status_map: str,
+) -> None:
+    bin_releases = Releases.model_validate(fake_bin_releases)
+    bin_revision = bin_releases.revisions[0]
+    assert isinstance(bin_revision, Revision)
+    assert bin_revision.craft is not None
+    assert bin_revision.craft.commit == "commit3-full-sha", "Commit was not discovered"
+
+    args = get_status_command_args(package_name=fake_project.name)
+    craft_publisher_gw_client_mock.list_releases.return_value = bin_releases
+    assert status_command.run(args) is None, "Command should finish without problems"
+
+    emitter.assert_message(expected_bin_status_map)
