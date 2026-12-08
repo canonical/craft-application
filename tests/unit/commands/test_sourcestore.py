@@ -1,0 +1,968 @@
+#  This file is part of craft-application.
+#
+#  Copyright 2024 Canonical Ltd.
+#
+#  This program is free software: you can redistribute it and/or modify it
+#  under the terms of the GNU Lesser General Public License version 3, as
+#  published by the Free Software Foundation.
+#
+#  This program is distributed in the hope that it will be useful, but WITHOUT
+#  ANY WARRANTY; without even the implied warranties of MERCHANTABILITY,
+#  SATISFACTORY QUALITY, or FITNESS FOR A PARTICULAR PURPOSE.
+#  See the GNU Lesser General Public License for more details.
+#
+#  You should have received a copy of the GNU Lesser General Public License
+#  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+import argparse
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from textwrap import dedent
+from typing import cast
+from unittest.mock import MagicMock, call
+
+import pytest
+import pytest_mock
+import requests
+from craft_application import models
+from craft_application.commands.source_store import (
+    _EMPTY_ITEM,
+    BuildSetLogsCommand,
+    BuildSetsCommand,
+    CommitCommand,
+    LoginCommand,
+    LogoutCommand,
+    PromoteCommitCommand,
+    _shorten_str,
+    flatten_buildset,
+    flatten_buildsets,
+)
+from craft_application.errors import UserAlreadyLoggedInError
+from craft_application.services.sourcestore.source_store_service import (
+    DEFAULT_PACKAGES,
+    DEFAULT_PERMISSIONS,
+    DEFAULT_TTL,
+    SourceStoreService,
+)
+from craft_application.util import get_hostname
+from craft_application.util.cli import format_timestamp
+from craft_store.creds import DeveloperToken
+from craft_store.errors import CredentialsAlreadyAvailable, StoreServerError
+from craft_store.models import Plane
+from craft_store.publisher import (
+    BinaryRelease,
+    Build,
+    Buildset,
+    BuildsetPackage,
+    Channel,
+    Error,
+    Logs,
+    Platform,
+    SourceStoreOperationStatus,
+    Trigger,
+)
+
+
+@pytest.fixture
+def commit_command(
+    app_metadata, fake_services, fake_project: models.Project
+) -> CommitCommand:
+    """Commit Command."""
+    fake_services.get("project").set(fake_project)
+    return CommitCommand(
+        {
+            "app": app_metadata,
+            "services": fake_services,
+        }
+    )
+
+
+@pytest.fixture
+def promote_commit_command(app_metadata, fake_services) -> PromoteCommitCommand:
+    """PromoteCommit Command."""
+    return PromoteCommitCommand(
+        {
+            "app": app_metadata,
+            "services": fake_services,
+        }
+    )
+
+
+@pytest.fixture
+def login_command(app_metadata, fake_services) -> LoginCommand:
+    """LoginCommand fixture."""
+    return LoginCommand(
+        {
+            "app": app_metadata,
+            "services": fake_services,
+        }
+    )
+
+
+@pytest.fixture
+def logout_command(app_metadata, fake_services) -> LogoutCommand:
+    """LogoutCommand fixture."""
+    return LogoutCommand(
+        {
+            "app": app_metadata,
+            "services": fake_services,
+        }
+    )
+
+
+@pytest.fixture
+def buildsets_command(
+    app_metadata, fake_services, fake_project: models.Project
+) -> BuildSetsCommand:
+    fake_services.get("project").set(fake_project)
+    return BuildSetsCommand(
+        {
+            "app": app_metadata,
+            "services": fake_services,
+        }
+    )
+
+
+@pytest.fixture
+def get_commit_command_args() -> Callable[
+    [str, str | None, Plane | None],
+    argparse.Namespace,
+]:
+    """Commit Command arguments."""
+
+    def get_args(
+        channel: str = "candidate/test-c",
+        ref: str | None = "a1243b",
+        plane: Plane | None = None,
+    ) -> argparse.Namespace:
+        return argparse.Namespace(
+            ref=ref,
+            channel=channel,
+            plane=plane,
+        )
+
+    return get_args
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        None,
+        "fake-branch",
+        "v-fake-tag",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    ],
+)
+def test_commit_command_parsed_args_correctly(
+    ref: str,
+    default_plane: Plane | None,
+    fake_project,
+    commit_command,
+    get_commit_command_args,
+    mocker,
+) -> None:
+    """Test if arguments are correctly passed to commit logic."""
+    command_args = get_commit_command_args(ref=ref, plane=default_plane)
+    patched_commit = mocker.patch.object(
+        commit_command._services.source_store, "commit"
+    )
+    commit_command.run(command_args)
+    patched_commit.assert_called_once_with(
+        ref=command_args.ref,
+        channel=command_args.channel,
+        name=fake_project.name,
+        plane=command_args.plane,
+    )
+
+
+def test_promote_commit_command_parsed_args_correctly(
+    fake_project,
+    promote_commit_command,
+    get_commit_command_args,
+    mocker,
+) -> None:
+    """Test if arguments are correctly passed to promote commit logic."""
+    command_args = argparse.Namespace(
+        package_name="starcraft-test",
+        source_channel="2.0-on-plane-24.04/edge",
+        plane="ubuntu/starcraft",
+    )
+    patched_promote = mocker.patch.object(
+        promote_commit_command._services.source_store, "promote_commit"
+    )
+    promote_commit_command.run(command_args)
+    patched_promote.assert_called_once_with(
+        name="starcraft-test",
+        source_channel="2.0-on-plane-24.04/edge",
+        plane="ubuntu/starcraft",
+    )
+
+
+@pytest.fixture
+def get_login_command_args() -> Callable[
+    [],
+    argparse.Namespace,
+]:
+    """Login Command arguments."""
+
+    def get_args() -> argparse.Namespace:
+        return argparse.Namespace()
+
+    return get_args
+
+
+@pytest.fixture
+def patched_ubuntu_one_sso_client(
+    mocker: pytest_mock.MockFixture,
+) -> pytest_mock.MockType:
+    return mocker.patch(
+        "craft_application.services.sourcestore.source_store_service.get_store_client"
+    )
+
+
+@pytest.fixture
+def patched_prompt(
+    mocker: pytest_mock.MockFixture,
+) -> pytest_mock.MockType:
+    return mocker.patch(
+        "craft_application.services.sourcestore.source_store_service.emit.prompt"
+    )
+
+
+@pytest.fixture
+def patched_prompt_login(
+    mocker: pytest_mock.MockFixture,
+) -> pytest_mock.MockType:
+    return mocker.patch(
+        "craft_application.services.sourcestore.source_store_service.prompt_login"
+    )
+
+
+def test_login_raises_if_credentials_are_available(
+    mocker: pytest_mock.MockFixture,
+    get_login_command_args: Callable[[], argparse.Namespace],
+    login_command: LoginCommand,
+    source_store: SourceStoreService,
+) -> None:
+    source_store._credential_storage.set_credentials("Fake credentials")
+    with pytest.raises(UserAlreadyLoggedInError) as exc:
+        login_command.run(get_login_command_args())
+    assert str(exc.value) == "Already logged in."
+    assert (
+        exc.value.resolution
+        == f"Logout using the '{source_store._app.name} logout' command before proceeding."
+    )
+
+
+def test_login_prompts_for_username_and_password(
+    mocker: pytest_mock.MockFixture,
+    patched_ubuntu_one_sso_client: pytest_mock.MockType,
+    get_login_command_args: Callable[[], argparse.Namespace],
+    login_command: LoginCommand,
+    patched_prompt_login: pytest_mock.MockType,
+) -> None:
+    fake_email, fake_password = "test-email", "test-password"
+    patched_prompt_login.return_value = (fake_email, fake_password)
+    patched_ubuntu_one_sso_client.return_value.request.return_value.json.return_value = DeveloperToken(
+        macaroon="test-dev-token"
+    ).marshal()
+    login_command.run(get_login_command_args())
+    patched_prompt_login.assert_called()
+    patched_ubuntu_one_sso_client.assert_called()
+    patched_ubuntu_one_sso_client.return_value.login.assert_called_with(
+        email=fake_email,
+        password=fake_password,
+        ttl=DEFAULT_TTL,
+        packages=DEFAULT_PACKAGES,
+        permissions=DEFAULT_PERMISSIONS,
+        description=f"{login_command._app.name}@{get_hostname()}",
+    )
+
+
+def test_login_prompts_for_otp_if_required(
+    mocker: pytest_mock.MockFixture,
+    patched_ubuntu_one_sso_client: pytest_mock.MockType,
+    get_login_command_args: Callable[[], argparse.Namespace],
+    login_command: LoginCommand,
+    patched_prompt: pytest_mock.MockType,
+    patched_prompt_login: pytest_mock.MockType,
+) -> None:
+    fake_email, fake_password = "test-email", "test-password"
+    patched_prompt_login.return_value = (fake_email, fake_password)
+
+    fake_server_error = StoreServerError(requests.Response())
+    fake_server_error.error_list._error_list.append(
+        {
+            "code": "twofactor-required",
+            "message": "cannot log in without OTP code",
+        }
+    )
+    patched_ubuntu_one_sso_client.return_value.login.side_effect = [
+        fake_server_error,
+        "macaroon",
+    ]
+    patched_ubuntu_one_sso_client.return_value.request.return_value.json.return_value = DeveloperToken(
+        macaroon="test-dev-token"
+    ).marshal()
+    test_otp_response = "test-otp"
+    patched_prompt.return_value = test_otp_response
+    login_command.run(get_login_command_args())
+    patched_prompt_login.assert_called()
+    patched_ubuntu_one_sso_client.assert_called()
+    patched_ubuntu_one_sso_client.return_value.login.assert_has_calls(
+        [
+            call(
+                description=f"{login_command._app.name}@{get_hostname()}",
+                email=fake_email,
+                password=fake_password,
+                ttl=DEFAULT_TTL,
+                packages=DEFAULT_PACKAGES,
+                permissions=DEFAULT_PERMISSIONS,
+            ),
+            call(
+                description=f"{login_command._app.name}@{get_hostname()}",
+                email=fake_email,
+                password=fake_password,
+                otp=test_otp_response,
+                ttl=DEFAULT_TTL,
+                packages=DEFAULT_PACKAGES,
+                permissions=DEFAULT_PERMISSIONS,
+            ),
+        ]
+    )
+    patched_prompt.assert_called_with("Second-factor auth: ")
+
+    # credentials should be stored after successful login
+    with pytest.raises(CredentialsAlreadyAvailable):
+        login_command._services.source_store._credential_storage.ensure_no_credentials()
+
+
+@pytest.fixture
+def get_logout_command_args() -> Callable[
+    [],
+    argparse.Namespace,
+]:
+    """Logout Command arguments."""
+
+    def get_args() -> argparse.Namespace:
+        return argparse.Namespace()
+
+    return get_args
+
+
+def test_logout_clears_credentials(
+    logout_command: LogoutCommand,
+    get_logout_command_args: Callable[[], argparse.Namespace],
+    patched_ubuntu_one_sso_client: pytest_mock.MockType,
+) -> None:
+    """Both SSO and developer token should be removed on logout."""
+    logout_command._services.source_store._credential_storage.set_credentials(
+        "test-credentials"
+    )
+    logout_command.run(get_logout_command_args())
+
+    patched_ubuntu_one_sso_client.return_value.logout.assert_called()
+    # checking if credentials were removed
+    logout_command._services.source_store._credential_storage.ensure_no_credentials()
+
+
+def test_logout_clears_login_credentials_anyway(
+    logout_command: LogoutCommand,
+    get_logout_command_args: Callable[[], argparse.Namespace],
+    patched_ubuntu_one_sso_client: pytest_mock.MockType,
+) -> None:
+    logout_command.run(get_logout_command_args())
+
+    # logout should be called even if there are no credentials
+    patched_ubuntu_one_sso_client.return_value.logout.assert_called()
+
+
+def get_buildsets_command_args(
+    *,
+    buildset_id: str | None = "buildset_id",
+    commit: str | None = None,
+    channel: str | None = None,
+    revision: int | None = None,
+    plane: str | None = None,
+    limit: int = 50,
+) -> argparse.Namespace:
+    return argparse.Namespace(
+        buildset_id=buildset_id,
+        commit=commit,
+        channel=channel,
+        revision=revision,
+        plane=plane,
+        limit=limit,
+    )
+
+
+def get_test_builds(
+    *,
+    package_name: str,
+    architectures: list[str],
+    channel: Channel,
+    status: SourceStoreOperationStatus,
+    error_list: list[Error] | None = None,
+    created_at: datetime,
+    completed_at: datetime | None = None,
+) -> list[Build]:
+    if error_list is None:
+        error_list = []
+    return [
+        Build(  # ty: ignore[pydantic-discarded-extra-argument]
+            build_id=f"<test-build-{build_id}-{arch}>",
+            buildset_id="<test-buildset-id>",
+            binary_release=BinaryRelease(
+                channel=channel,
+                revision=build_id,
+            ),
+            platform=Platform(
+                name="ubuntu",
+                channel="24.10",
+                architectures=[arch],
+            ),
+            logs=Logs(
+                launchpad_build_url=f"http://fake.local/test-build-url/{build_id}-{arch}"
+            ),
+            status=status,
+            error_list=error_list,
+            created_at=created_at,
+            completed_at=completed_at,
+        )
+        for build_id, arch in enumerate(architectures, start=3)
+    ]
+
+
+def get_test_buildset(
+    *,
+    package_name: str,
+    buildset_id: str = "<test-buildset-id>",
+    platforms: list[Platform] | None = None,
+    triggers: list[Trigger] | None = None,
+    channel: Channel | None = None,
+    builds: list[Build] | None = None,
+    package: BuildsetPackage | None = None,
+    status: SourceStoreOperationStatus,
+    error_list: list[Error] | None = None,
+    created_at: datetime,
+    completed_at: datetime | None = None,
+) -> Buildset:
+    if platforms is None:
+        platforms = [
+            Platform(
+                name="ubuntu",
+                channel="24.04",
+                architectures=[
+                    "amd64",
+                    "arm64",
+                ],
+            )
+        ]
+    if error_list is None:
+        error_list = []
+    if channel is None:
+        channel = Channel(
+            name="test/edge",
+            track="test",
+            risk="edge",
+        )
+    if triggers is None:
+        triggers = [Trigger(trigger_type="manual")]
+    package = package or BuildsetPackage(
+        package_type="test",
+        package_id=f"{package_name}-1",
+        name=package_name,
+        commit_hash=f"test-{package_name}-commit",
+        craft_version="1.2.1",
+        craft_channel=channel,
+    )
+    if builds is None:
+        builds = [
+            Build(
+                build_id="<test-build-id>",
+                binary_release=BinaryRelease(channel=channel, revision=3),
+                platform=platforms[0],
+                logs=Logs(
+                    build_log_download_url="http://fake.local/build.log",
+                    fetch_service_metadata_download_url="http://fake.local/fetch-service.json",
+                    launchpad_build_url="http://fake.local/test-build-url",
+                ),
+                status=status,
+                error_list=error_list,
+                created_at=created_at,
+                completed_at=completed_at,
+            ),
+        ]
+    return Buildset(
+        buildset_id=buildset_id,
+        platforms=platforms,
+        package=package,
+        triggers=triggers,
+        builds=builds,
+        created_at=created_at,
+    )
+
+
+def test_buildsets_with_buildset_id(
+    fake_project,
+    buildsets_command: BuildSetsCommand,
+    source_store: SourceStoreService,
+    craft_publisher_gw_client_mock: MagicMock,
+) -> None:
+    buildsets_args = get_buildsets_command_args()
+    craft_publisher_gw_client_mock.get_buildsets.return_value = [
+        get_test_buildset(
+            package_name=fake_project.name,
+            status=SourceStoreOperationStatus.RUNNING,
+            created_at=datetime.now(timezone.utc),
+        )
+    ]
+    buildsets_command.run(buildsets_args)
+    craft_publisher_gw_client_mock.get_buildsets.assert_called_once_with(
+        package_name=fake_project.name,
+        buildset_id=buildsets_args.buildset_id,
+        plane=source_store._plane,
+        channel=None,
+        commit_hash=None,
+    )
+
+
+@pytest.mark.parametrize(
+    "filtering_args",
+    [
+        {},
+        {"commit": "fake-commit"},
+        {"commit": "fake-commit", "channel": "test/beta"},
+        {"revision": 5, "channel": "test/beta"},
+    ],
+    ids=lambda p: f"{'-'.join(p)}",
+)
+def test_buildsets_with_filters(
+    fake_project,
+    buildsets_command: BuildSetsCommand,
+    source_store: SourceStoreService,
+    craft_publisher_gw_client_mock: MagicMock,
+    filtering_args: dict[str, str | int],
+) -> None:
+    buildsets_args = get_buildsets_command_args(
+        buildset_id=None,
+        **filtering_args,  # ty: ignore[invalid-argument-type]
+    )
+    craft_publisher_gw_client_mock.get_buildsets.return_value = [
+        get_test_buildset(
+            package_name=fake_project.name,
+            status=SourceStoreOperationStatus.RUNNING,
+            created_at=datetime.now(timezone.utc),
+        ),
+    ]
+    buildsets_command.run(buildsets_args)
+    craft_publisher_gw_client_mock.get_buildsets.assert_called_once_with(
+        buildset_id=None,
+        package_name=fake_project.name,
+        commit_hash=buildsets_args.commit,
+        channel=buildsets_args.channel,
+        plane=source_store._plane,
+    )
+
+
+def test_flattening_buildsets() -> None:
+    """Test producing flattened row of build status."""
+    current_time = datetime.now(timezone.utc)
+    channel = Channel(name="test-other/candidate", track="test-other", risk="candidate")
+    buildset = get_test_buildset(
+        package_name="test-package",
+        status=SourceStoreOperationStatus.RUNNING,
+        created_at=current_time,
+        channel=channel,
+    )
+    build = buildset.builds[0]
+
+    flattened_buildset = list(flatten_buildset(buildset=buildset))
+
+    binary_release = build.binary_release
+    assert isinstance(binary_release, BinaryRelease)
+
+    assert flattened_buildset == [
+        (
+            _shorten_str(buildset.buildset_id),
+            _shorten_str(buildset.package.commit_hash),
+            format_timestamp(current_time),
+            f"{build.platform.name}@{build.platform.channel}",
+            build.platform.architectures[0],
+            "-",
+            str(binary_release.revision),
+            channel.name,
+            cast(str, SourceStoreOperationStatus.RUNNING.value),
+            "-",
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("platform", "expected_str"),
+    [
+        pytest.param(
+            Platform(name=None, channel=None, architectures=["armhf"]),
+            _EMPTY_ITEM,
+            id=_EMPTY_ITEM,
+        ),
+        pytest.param(
+            Platform(name="ubuntu", channel="24.04", architectures=["amd64", "arm64"]),
+            "ubuntu@24.04",
+            id="ubuntu@24.04",
+        ),
+        pytest.param(
+            Platform(name="core24", channel=None, architectures=["riscv"]),
+            "core24",
+            id="core24",
+        ),
+    ],
+)
+def test_undefined_platform(platform: Platform, expected_str: str) -> None:
+    """Test producing build status for various platform definitions."""
+    current_time = datetime.now(timezone.utc)
+    channel = Channel(name="test-other/candidate", track="test-other", risk="candidate")
+    buildset = get_test_buildset(
+        package_name="test-package",
+        status=SourceStoreOperationStatus.RUNNING,
+        created_at=current_time,
+        channel=channel,
+        platforms=[platform],
+    )
+    build = buildset.builds[0]
+
+    flattened_buildset = list(flatten_buildset(buildset=buildset))
+
+    binary_release = build.binary_release
+    assert isinstance(binary_release, BinaryRelease)
+
+    assert flattened_buildset == [
+        (
+            _shorten_str(buildset.buildset_id),
+            _shorten_str(buildset.package.commit_hash),
+            format_timestamp(current_time),
+            expected_str,
+            platform.architectures[0],
+            "-",
+            str(binary_release.revision),
+            channel.name,
+            SourceStoreOperationStatus.RUNNING.value,
+            "-",
+        ),
+    ]
+
+
+def test_flattening_buildset_status_multiple_ongoing_builds(fake_project) -> None:
+    current_time = datetime.now(timezone.utc)
+    channel = Channel(name="test-other/candidate", track="test-other", risk="candidate")
+    status = SourceStoreOperationStatus.RUNNING
+
+    test_buildset = get_test_buildset(
+        package_name=fake_project.name,
+        channel=channel,
+        created_at=current_time,
+        status=status,
+        builds=get_test_builds(
+            package_name=fake_project.name,
+            created_at=current_time,
+            status=status,
+            architectures=["riscv", "amd64", "arm64"],
+            channel=channel,
+        ),
+    )
+
+    flattened_buildset = list(flatten_buildset(buildset=test_buildset))
+
+    expected_prefix = (
+        _shorten_str(test_buildset.buildset_id),
+        _shorten_str(test_buildset.package.commit_hash),
+    )
+
+    assert flattened_buildset == [
+        (
+            *expected_prefix,
+            format_timestamp(current_time),
+            "ubuntu@24.10",
+            "riscv",
+            "-",
+            "3",
+            channel.name,
+            status.value,
+            "-",
+        ),
+        (
+            *expected_prefix,
+            format_timestamp(current_time),
+            "ubuntu@24.10",
+            "amd64",
+            "-",
+            "4",
+            channel.name,
+            status.value,
+            "-",
+        ),
+        (
+            *expected_prefix,
+            format_timestamp(current_time),
+            "ubuntu@24.10",
+            "arm64",
+            "-",
+            "5",
+            channel.name,
+            status.value,
+            "-",
+        ),
+    ]
+
+
+def test_flattening_buildset_status_multiple_builds_various_state(fake_project) -> None:
+    current_time = datetime.now(timezone.utc)
+    finish_time = current_time + timedelta(minutes=12)
+    channel = Channel(name="test-other/candidate", track="test-other", risk="candidate")
+    status = SourceStoreOperationStatus.RUNNING
+
+    builds = get_test_builds(
+        package_name=fake_project.name,
+        created_at=current_time,
+        status=status,
+        architectures=["riscv", "amd64", "arm64"],
+        channel=channel,
+    )
+
+    builds[-1] = builds[-1].model_copy(
+        update={
+            "status": SourceStoreOperationStatus.SUCCEEDED,
+            "completed_at": finish_time,
+        }
+    )
+
+    test_buildset = get_test_buildset(
+        package_name=fake_project.name,
+        channel=channel,
+        created_at=current_time,
+        status=status,
+        completed_at=finish_time,
+        builds=builds,
+    )
+
+    flattened_buildset = list(flatten_buildset(buildset=test_buildset))
+
+    expected_prefix = (
+        _shorten_str(test_buildset.buildset_id),
+        _shorten_str(test_buildset.package.commit_hash),
+    )
+
+    assert flattened_buildset == [
+        (
+            *expected_prefix,
+            format_timestamp(current_time),
+            "ubuntu@24.10",
+            "riscv",
+            "-",
+            "3",
+            channel.name,
+            status.value,
+            "-",
+        ),
+        (
+            *expected_prefix,
+            format_timestamp(current_time),
+            "ubuntu@24.10",
+            "amd64",
+            "-",
+            "4",
+            channel.name,
+            status.value,
+            "-",
+        ),
+        (
+            *expected_prefix,
+            format_timestamp(current_time),
+            "ubuntu@24.10",
+            "arm64",
+            "-",
+            "5",
+            channel.name,
+            SourceStoreOperationStatus.SUCCEEDED.value,
+            format_timestamp(finish_time),
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "status",
+    SourceStoreOperationStatus,
+)
+def test_flattening_multiple_buildsets(status: SourceStoreOperationStatus) -> None:
+    """Test producing flattened rows of buildsets."""
+    current_time = datetime.now(timezone.utc)
+    channel = Channel(name="test-other/candidate", track="test-other", risk="candidate")
+    completed_at = None
+    if status in (
+        SourceStoreOperationStatus.FAILED,
+        SourceStoreOperationStatus.SUCCEEDED,
+    ):
+        completed_at = current_time + timedelta(minutes=7)
+    buildsets = [
+        get_test_buildset(
+            package_name="test-package",
+            status=status,
+            created_at=current_time,
+            completed_at=completed_at,
+            channel=channel,
+        ),
+        get_test_buildset(
+            buildset_id="another-failed-buildset",
+            package_name="test-package",
+            status=SourceStoreOperationStatus.FAILED,
+            platforms=[
+                Platform(name="ubuntu", channel="fake", architectures=["riscv"])
+            ],
+            created_at=current_time,
+            completed_at=completed_at,
+            channel=channel,
+        ),
+    ]
+
+    flattened_buildset = list(flatten_buildsets(buildsets))
+
+    build = buildsets[0].builds[0]
+    another_build = buildsets[1].builds[0]
+    commit = _shorten_str(buildsets[0].package.commit_hash)
+    binary_release = build.binary_release
+    assert isinstance(binary_release, BinaryRelease)
+
+    expected_completion = (
+        _EMPTY_ITEM if completed_at is None else format_timestamp(completed_at)
+    )
+
+    assert flattened_buildset == [
+        (
+            _shorten_str(buildsets[0].buildset_id),
+            commit,
+            format_timestamp(current_time),
+            f"{build.platform.name}@{build.platform.channel}",
+            build.platform.architectures[0],
+            _EMPTY_ITEM,
+            str(binary_release.revision),
+            channel.name,
+            status.value,
+            expected_completion,
+        ),
+        (
+            _shorten_str(buildsets[1].buildset_id),
+            commit,
+            format_timestamp(current_time),
+            f"{another_build.platform.name}@{another_build.platform.channel}",
+            another_build.platform.architectures[0],
+            _EMPTY_ITEM,
+            str(binary_release.revision),
+            channel.name,
+            SourceStoreOperationStatus.FAILED,
+            expected_completion,
+        ),
+    ]
+
+
+@pytest.fixture
+def buildset_logs_command(
+    app_metadata, fake_services, fake_project: models.Project
+) -> BuildSetLogsCommand:
+    fake_services.get("project").set(fake_project)
+    return BuildSetLogsCommand(
+        {
+            "app": app_metadata,
+            "services": fake_services,
+        }
+    )
+
+
+def get_buildset_logs_command_args(
+    *,
+    buildset_id: str,
+    channel: str = "latest/edge",
+    plane: Plane | None = None,
+    download: bool = False,
+) -> argparse.Namespace:
+    return argparse.Namespace(
+        buildset_id=buildset_id, channel=channel, plane=plane, download=download
+    )
+
+
+@pytest.mark.parametrize("buildset_id", ["buildset-a", "buildset-b", "non-existent"])
+def test_buildset_logs_command_show(
+    fake_project,
+    buildset_logs_command: BuildSetLogsCommand,
+    source_store: SourceStoreService,
+    craft_publisher_gw_client_mock: MagicMock,
+    buildset_id: str,
+) -> None:
+    args = get_buildset_logs_command_args(
+        buildset_id=buildset_id,
+        channel="testcraft/test-edge",
+    )
+    craft_publisher_gw_client_mock.get_buildsets.return_value = [
+        get_test_buildset(
+            package_name=fake_project.name,
+            status=SourceStoreOperationStatus.RUNNING,
+            created_at=datetime.now(timezone.utc),
+        )
+    ]
+    buildset_logs_command.run(args)
+    craft_publisher_gw_client_mock.get_buildsets.assert_called_once_with(
+        buildset_id=buildset_id,
+        package_name=fake_project.name,
+        commit_hash=None,
+        channel=args.channel,
+        plane=source_store._plane,
+    )
+
+
+@pytest.mark.parametrize(
+    "buildset_id",
+    [
+        "buildset-a",
+    ],
+)
+def test_buildset_logs_command_download(
+    fake_project,
+    buildset_logs_command: BuildSetLogsCommand,
+    source_store: SourceStoreService,
+    craft_publisher_gw_client_mock: MagicMock,
+    buildset_id: str,
+    mocker,
+    emitter,
+    default_plane: Plane | None,
+) -> None:
+    args = get_buildset_logs_command_args(
+        buildset_id=buildset_id, download=True, plane=default_plane
+    )
+    craft_publisher_gw_client_mock.get_buildsets.return_value = [
+        get_test_buildset(
+            package_name=fake_project.name,
+            status=SourceStoreOperationStatus.RUNNING,
+            created_at=datetime.now(timezone.utc),
+        )
+    ]
+    mocked_download = mocker.patch.object(source_store, "_download")
+    buildset_logs_command.run(args)
+
+    craft_publisher_gw_client_mock.get_buildsets.assert_called_once_with(
+        buildset_id=buildset_id, package_name=fake_project.name, plane=default_plane
+    )
+
+    assert mocked_download.mock_calls == [
+        call("http://fake.local/build.log", Path("buildset-a-amd64-build.txt")),
+        call(
+            "http://fake.local/fetch-service.json", Path("buildset-a-amd64-report.json")
+        ),
+    ]
+
+    emitter.assert_message("Downloaded 2 files:")
+
+    expected_message = dedent("""
+        * Architecture: amd64
+          - buildset-a-amd64-build.txt
+          - buildset-a-amd64-report.json
+    """).strip()
+    emitter.assert_message(expected_message)

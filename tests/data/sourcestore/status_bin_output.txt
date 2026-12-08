@@ -1,0 +1,29 @@
+Track    Arch     Channel            Version    Revision    Commit    Progress    Expires at
+latest   amd64    stable             1.4g       29          -         -           -
+                  candidate          ↑          ↑           -         -           -
+                  candidate/p1       1.4g       28          -         -           2025-03-12T00:00:00Z
+                  beta               1.4g       27          -         -           -
+                  edge               1.4g       26          -         -           -
+                  edge/another-test  1.4g       30          -         -           2025-03-12T00:00:00Z
+         s390x    stable             -          -           -         -           -
+                  candidate          -          -           -         -           -
+                  beta               -          -           -         -           -
+                  edge               a98737b    17          -         -           -
+                  edge/another-test  1.4g       31          -         -           2025-03-12T00:00:00Z
+         arm64    stable             -          -           -         -           -
+                  candidate          -          -           -         -           -
+                  beta               -          -           -         -           -
+                  edge               a98737b    20          -         -           -
+                  edge/another-test  1.4g       32          -         -           2025-03-12T00:00:00Z
+         armhf    stable             -          -           -         -           -
+                  candidate          -          -           -         -           -
+                  beta               -          -           -         -           -
+                  edge               a98737b    13          commit3   -           -
+         ppc64el  stable             -          -           -         -           -
+                  candidate          -          -           -         -           -
+                  beta               -          -           -         -           -
+                  edge               a98737b    15          -         -           -
+         riscv64  stable             -          -           -         -           -
+                  candidate          -          -           -         -           -
+                  beta               -          -           -         -           -
+                  edge               a98737b    18          -         -           -
