@@ -214,7 +214,7 @@ class PromoteCommitCommand(_PlaneAwareCommand):
             "To track the binary release, run "
             f"'{self._app.name} {BuildSetsCommand.name} "
             f"--buildset-id {_shorten_str(workflow_data.buildset_id)} "
-            f"--channel {workflow_data.channel_name}"
+            f"--channel {workflow_data.channel_name}'"
         )
         if parsed_args.plane:
             message += f" --plane {parsed_args.plane}"
@@ -594,7 +594,7 @@ class CloneCommand(_PlaneAwareCommand):
             plane=parsed_args.plane,
         )
         emit.message(
-            f"Successfully cloned 'sourcecraft:{pkg_name}' (channel: {channel}) to {cloning_path}"
+            f"Successfully cloned '{self.source_store_service.namespace}:{pkg_name}' (channel: {channel}) to {cloning_path}"
         )
 
 
