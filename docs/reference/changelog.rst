@@ -15,7 +15,7 @@ Changelog
 
     For a complete list of commits, check out the `1.2.3`_ release on GitHub.
 
-7.5.2 (unreleased)
+7.5.2 (2026-12-09)
 ------------------
 
 Bug fixes
