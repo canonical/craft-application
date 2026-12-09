@@ -18,14 +18,6 @@ prepare: |
   fetch_service.create_session --session-name "build"
   fetch_service.create_session --session-name "test"
 
-  # Save existing proxy settings so restore returns the host to its original state.
-  for key in proxy_http proxy_https proxy_ignore_hosts; do
-    lxc config get "core.${key}" > "orig_lxc_${key}.txt" 2>/dev/null || true
-  done
-  for key in http https; do
-    snap get system "proxy.${key}" > "orig_snap_proxy_${key}.txt" 2>/dev/null || true
-  done
-
 execute: |
   . "$PROJECT_PATH/tests/spread/tools.sh"
 
@@ -64,27 +56,22 @@ execute: |
 restore: |
   # Because this is running in "CI" mode, the spread runners are the actual host itself;
   # undo the operations that "testcraft test" did to restore the system to its original state.
-  unset HTTP_PROXY http_proxy HTTPS_PROXY https_proxy
   rm -f /etc/apt/apt.conf.d/99proxy
   rm -f /root/.pip/pip.conf
   rm -f /usr/local/share/ca-certificates/local-ca.crt
   update-ca-certificates
   snap unset system proxy.http proxy.https || true
-  for key in http https; do
-    val=$(cat "orig_snap_proxy_${key}.txt" 2>/dev/null || true)
-    if [ -n "$val" ]; then
-      snap set system "proxy.${key}=${val}"
-    fi
-  done
-  for key in proxy_http proxy_https proxy_ignore_hosts; do
-    val=$(cat "orig_lxc_${key}.txt" 2>/dev/null || true)
-    if [ -n "$val" ]; then
-      lxc config set "core.${key}" "$val"
-    else
-      lxc config unset "core.${key}" || true
-    fi
-  done
-  rm -f fetch-service-test*.testcraft session.json build_session_url.txt test_session_url.txt build_session_report.json test_session_report.json orig_lxc_proxy_*.txt orig_snap_proxy_*.txt
+  if [ -n "${HTTP_PROXY:-}" ]; then
+    lxc config set core.proxy_http "$HTTP_PROXY"
+    lxc config set core.proxy_https "${HTTPS_PROXY:-}"
+    lxc config set core.proxy_ignore_hosts "${NO_PROXY:-}"
+  else
+    lxc config unset core.proxy_http || true
+    lxc config unset core.proxy_https || true
+    lxc config unset core.proxy_ignore_hosts || true
+  fi
+  unset HTTP_PROXY http_proxy HTTPS_PROXY https_proxy
+  rm -f fetch-service-test*.testcraft session.json build_session_url.txt test_session_url.txt build_session_report.json test_session_report.json
   snap remove --purge fetch-service
 
 debug: |
