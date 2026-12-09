@@ -49,6 +49,7 @@ class _GrammarAwarePart(_GrammarAwareModel):
     disable_parallel: Grammar[bool] | None = None
     after: Grammar[list[str]] | None = None
     overlay_packages: Grammar[list[str]] | None = None
+    overlay_recommended_packages: Grammar[list[str]] | None = None
     stage_snaps: Grammar[list[str]] | None = None
     stage_packages: Grammar[list[str]] | None = None
     build_snaps: Grammar[list[str]] | None = None
