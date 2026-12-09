@@ -282,6 +282,8 @@ class LifecycleService(base.AppService):
             )
         )
 
+        self._manager_kwargs.setdefault("project_name", self._project.name)
+
         try:
             return LifecycleManager(
                 {"parts": self._project.parts},
@@ -292,7 +294,6 @@ class LifecycleService(base.AppService):
                 ignore_local_sources=source_ignore_patterns,
                 ignore_outdated=ignore_outdated,
                 parallel_build_count=util.get_parallel_build_count(self._app.name),
-                project_name=self._project.name,
                 project_vars=project_service.project_vars,
                 track_stage_packages=True,
                 partitions=project_service.partitions,

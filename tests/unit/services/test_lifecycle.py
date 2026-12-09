@@ -258,6 +258,21 @@ def test_init_success(app_metadata, fake_project, fake_services, tmp_path):
     }
 
 
+def test_init_with_project_name_in_manager_kwargs(
+    app_metadata, fake_services, tmp_path
+):
+    service = lifecycle.LifecycleService(
+        app_metadata,
+        fake_services,
+        work_dir=tmp_path,
+        cache_dir=tmp_path,
+        project_name="custom-project-name",
+    )
+    service.setup()
+    assert service._lcm is not None
+    assert service.project_info.project_name == "custom-project-name"
+
+
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
