@@ -27,6 +27,8 @@ Bug fixes
   now reported instead of a misleading "Could not find repository" error.
 - ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
   a ``docs_url``.
+- Remote builds no longer crash with a ``MissingSchema`` error when fetching logs
+  for builds that were cancelled before producing a log.
 
 Documentation
 =============
