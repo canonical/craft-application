@@ -69,10 +69,13 @@ jobs:
           path: tests/spread/
 
       - name: Run spread
-        run: |
-          spread ${{ matrix.spread }}
+        uses: canonical/starflow/run-spread@main
+        with:
+          args: ${{ matrix.spread }}
+          junit-name: spread
 
-      - name: Run Ubuntu Pro spread tests
+      - name: Check Ubuntu Pro token
+        id: pro-token
         env:
           UBUNTU_PRO_TOKEN: ${{ secrets.UBUNTU_PRO_TOKEN }}
         run: |
@@ -82,10 +85,17 @@ jobs:
               exit 1
             else
               echo "Warning: UBUNTU_PRO_TOKEN is not set. Skipping Pro tests"
-              exit 0
+              echo "skip=true" >> "$GITHUB_OUTPUT"
             fi
           fi
-          spread ${{ matrix.spread }}tests/spread/pro/
+      - name: Run Ubuntu Pro spread tests
+        if: steps.pro-token.outputs.skip != 'true'
+        uses: canonical/starflow/run-spread@main
+        env:
+          UBUNTU_PRO_TOKEN: ${{ secrets.UBUNTU_PRO_TOKEN }}
+        with:
+          args: ${{ matrix.spread }}tests/spread/pro/
+          junit-name: pro
 
       - name: Discard spread workers
         if: always()

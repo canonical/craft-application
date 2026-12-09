@@ -765,6 +765,41 @@ def test_render_for_grammar_dict_duplicate_keys(
         )
 
 
+@pytest.mark.usefixtures("enable_overlay", "fake_project_file")
+@pytest.mark.parametrize(
+    ("build_for", "expected_packages"),
+    [
+        ("amd64", ["common-pkg", "grub-pc", "grub2-common"]),
+        ("arm64", ["common-pkg", "grub-efi-arm64-signed"]),
+    ],
+)
+def test_render_for_grammar_overlay_recommended_packages(
+    real_project_service: ProjectService,
+    fake_project_dict,
+    mocker,
+    build_for,
+    expected_packages,
+):
+    project_data = copy.deepcopy(fake_project_dict)
+    project_data["parts"] = {
+        "packages": {
+            "plugin": "nil",
+            "overlay-recommended-packages": [
+                "common-pkg",
+                {"to amd64": ["grub-pc", "grub2-common"]},
+                {"to arm64": ["grub-efi-arm64-signed"]},
+            ],
+        },
+    }
+    mocker.patch.object(real_project_service, "_preprocess", return_value=project_data)
+
+    result = real_project_service.render_for(
+        build_for=build_for, build_on="amd64", platform="risky"
+    )
+
+    assert result.parts["packages"]["overlay-recommended-packages"] == expected_packages
+
+
 @pytest.mark.parametrize(
     "build_for", [*(arch.value for arch in craft_platforms.DebianArchitecture), "all"]
 )
