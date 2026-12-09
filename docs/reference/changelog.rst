@@ -15,6 +15,16 @@ Changelog
 
     For a complete list of commits, check out the `1.2.3`_ release on GitHub.
 
+7.5.2 (unreleased)
+------------------
+
+Bug fixes
+=========
+
+- The ``overlay-recommended-packages`` part key now supports advanced grammar.
+
+For a complete list of commits, check out the `7.5.2`_ release on GitHub.
+
 7.5.1 (2026-11-26)
 ------------------
 
@@ -1527,3 +1537,4 @@ For a complete list of commits, check out the `2.7.0`_ release on GitHub.
 .. _7.4.1: https://github.com/canonical/craft-application/releases/tag/7.4.1
 .. _7.5.0: https://github.com/canonical/craft-application/releases/tag/7.5.0
 .. _7.5.1: https://github.com/canonical/craft-application/releases/tag/7.5.1
+.. _7.5.2: https://github.com/canonical/craft-application/releases/tag/7.5.2
