@@ -15,6 +15,7 @@
 #  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Tests for the remote build service."""
 
+import lazr.restfulclient.errors
 import pytest
 from craft_application import errors
 
@@ -28,7 +29,12 @@ def public_project_name(request):
 @pytest.mark.slow
 def test_use_public_project(anonymous_remote_build_service, public_project_name):
     """Test that we can get a real (public) project using an anonymous client."""
-    anonymous_remote_build_service.set_project(public_project_name)
+    try:
+        anonymous_remote_build_service.set_project(public_project_name)
+    except lazr.restfulclient.errors.HTTPError as exc:
+        if exc.response.status >= 500:
+            pytest.skip(f"Launchpad returned {exc.response.status}")
+        raise
 
     assert anonymous_remote_build_service._lp_project.name == public_project_name
 
@@ -39,15 +45,26 @@ def test_error_with_nonexistent_project(anonymous_remote_build_service):
     """Test failing gracefully with a nonexistent project."""
     name = "this launchpad project does not exist!"
 
-    with pytest.raises(
-        errors.CraftError, match=f"Could not find project on Launchpad: {name}"
-    ):
-        anonymous_remote_build_service.set_project(name)
+    try:
+        with pytest.raises(
+            errors.CraftError, match=f"Could not find project on Launchpad: {name}"
+        ):
+            anonymous_remote_build_service.set_project(name)
+    except lazr.restfulclient.errors.HTTPError as exc:
+        if exc.response.status >= 500:
+            pytest.skip(f"Launchpad returned {exc.response.status}")
+        raise
 
 
 @pytest.mark.flaky(reruns=3, reason="Launchpad can be flaky")
 @pytest.mark.slow
 def test_project_is_public(anonymous_remote_build_service, public_project_name):
     """Test that the given project is public."""
-    anonymous_remote_build_service.set_project(public_project_name)
-    assert not anonymous_remote_build_service.is_project_private()
+    try:
+        anonymous_remote_build_service.set_project(public_project_name)
+        is_private = anonymous_remote_build_service.is_project_private()
+    except lazr.restfulclient.errors.HTTPError as exc:
+        if exc.response.status >= 500:
+            pytest.skip(f"Launchpad returned {exc.response.status}")
+        raise
+    assert not is_private

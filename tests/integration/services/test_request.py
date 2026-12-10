@@ -40,6 +40,10 @@ import pytest_check
 @pytest.mark.flaky(reruns=3, reason="External downloads can be flaky")
 @pytest.mark.slow
 def test_get_real_file(tmp_path, emitter, request_service, url, checksum, size):
+    with request_service.get(url, stream=True) as response:
+        if response.status_code >= 500:
+            pytest.skip(f"Launchpad returned {response.status_code}")
+
     result = request_service.download_with_progress(url, tmp_path)
     actual_hash = hashlib.sha256(result.read_bytes()).hexdigest()
 
