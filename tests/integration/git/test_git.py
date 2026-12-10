@@ -19,7 +19,6 @@ import pathlib
 import re
 
 import pytest
-import requests
 from craft_application.git import NO_PUSH_URL, Commit, GitError, GitRepo
 
 
@@ -35,13 +34,6 @@ def test_fetching_hello_repository(
     hello_repository_lp_url: str,
 ) -> None:
     """Check if it is possible to fetch existing remote."""
-    response = requests.get(
-        f"{hello_repository_lp_url}/info/refs?service=git-upload-pack",
-        timeout=4.0,
-    )
-    if response.status_code >= 500:
-        pytest.skip(f"Launchpad returned {response.status_code}")
-
     git_repo = GitRepo(empty_repository)
     test_remote = "test-remote"
     ref = "ubuntu/noble"
