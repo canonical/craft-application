@@ -29,9 +29,9 @@ class RemoteBuildGitError(RemoteBuildError):
     :param message: Git error message.
     """
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, *, doc_slug: str | None = None) -> None:
         message = f"Git operation failed with: {message}"
-        super().__init__(message=message)
+        super().__init__(message=message, doc_slug=doc_slug)
 
 
 class UnsupportedArchitectureError(RemoteBuildError):
@@ -40,14 +40,16 @@ class UnsupportedArchitectureError(RemoteBuildError):
     :param architectures: List of unsupported architectures.
     """
 
-    def __init__(self, architectures: list[str]) -> None:
+    def __init__(
+        self, architectures: list[str], *, doc_slug: str | None = None
+    ) -> None:
         message = (
             "The following architectures are not supported by the remote builder: "
             f"{humanize_list(architectures, 'and')}."
         )
         resolution = "Remove them from the architecture list and try again."
 
-        super().__init__(message=message, resolution=resolution)
+        super().__init__(message=message, resolution=resolution, doc_slug=doc_slug)
 
 
 class RemoteBuildInvalidGitRepoError(RemoteBuildError):
