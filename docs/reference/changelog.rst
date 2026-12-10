@@ -18,6 +18,14 @@ Changelog
 7.5.3 (unreleased)
 ------------------
 
+Services
+========
+
+- Add an ``ExtensionService`` and an ``Extension`` base class, so apps can share
+  one extension mechanism. Apps can add the ``list-extensions`` and
+  ``expand-extensions`` commands with ``get_extensions_command_group()``.
+- Add the ``enable_experimental_extensions`` configuration option.
+
 Bug fixes
 =========
 

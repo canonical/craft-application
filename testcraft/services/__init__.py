@@ -33,3 +33,6 @@ def register_services() -> None:
     craft_application.ServiceFactory.register(
         "init", "InitService", module="testcraft.services.init"
     )
+    craft_application.ServiceFactory.register(
+        "project", "ProjectService", module="testcraft.services.project"
+    )
