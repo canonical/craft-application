@@ -15,6 +15,8 @@
 #  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Tests for the remote build service."""
 
+import http
+
 import lazr.restfulclient.errors
 import pytest
 from craft_application import errors
@@ -32,7 +34,7 @@ def test_use_public_project(anonymous_remote_build_service, public_project_name)
     try:
         anonymous_remote_build_service.set_project(public_project_name)
     except lazr.restfulclient.errors.HTTPError as exc:
-        if exc.response.status >= 500:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             pytest.skip(f"Launchpad returned {exc.response.status}")
         raise
 
@@ -51,7 +53,7 @@ def test_error_with_nonexistent_project(anonymous_remote_build_service):
         ):
             anonymous_remote_build_service.set_project(name)
     except lazr.restfulclient.errors.HTTPError as exc:
-        if exc.response.status >= 500:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             pytest.skip(f"Launchpad returned {exc.response.status}")
         raise
 
@@ -64,7 +66,7 @@ def test_project_is_public(anonymous_remote_build_service, public_project_name):
         anonymous_remote_build_service.set_project(public_project_name)
         is_private = anonymous_remote_build_service.is_project_private()
     except lazr.restfulclient.errors.HTTPError as exc:
-        if exc.response.status >= 500:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             pytest.skip(f"Launchpad returned {exc.response.status}")
         raise
     assert not is_private

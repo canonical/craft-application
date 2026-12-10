@@ -1,5 +1,7 @@
 """Tests for anonymous access."""
 
+import http
+
 import lazr.restfulclient.errors
 import pytest
 import requests
@@ -15,7 +17,7 @@ def _ignore_staging() -> bool:
         )
     except requests.RequestException:
         return True
-    return api_result.status_code >= 500
+    return api_result.status_code >= http.HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 _IGNORE_STAGING = _ignore_staging()
@@ -45,7 +47,7 @@ def test_anonymous_login(tmp_path, root):
             "craft-application-integration-tests", root=root, cache_dir=cache_dir
         )
     except lazr.restfulclient.errors.HTTPError as exc:
-        if exc.response.status >= 500:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             pytest.skip(f"Launchpad returned {exc.response.status}")
         raise
 
@@ -79,7 +81,7 @@ def test_get_real_repository_by_path(anonymous_lp, name, path):
     try:
         repo = anonymous_lp.get_repository(path=path)
     except lazr.restfulclient.errors.HTTPError as exc:
-        if exc.response.status >= 500:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             pytest.skip(f"Launchpad returned {exc.response.status}")
         raise
 
@@ -101,7 +103,7 @@ def test_get_real_repository_by_name(anonymous_lp, name, owner, project):
     try:
         repo = anonymous_lp.get_repository(name=name, owner=owner, project=project)
     except lazr.restfulclient.errors.HTTPError as exc:
-        if exc.response.status >= 500:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             pytest.skip(f"Launchpad returned {exc.response.status}")
         raise
 

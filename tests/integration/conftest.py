@@ -16,6 +16,7 @@
 """Configuration for craft-application integration tests."""
 
 import atexit
+import http
 import os
 import pathlib
 import sys
@@ -64,7 +65,7 @@ def anonymous_remote_build_service(default_app_metadata):
     try:
         service.lp = launchpad.Launchpad.anonymous("testcraft")
     except lazr.restfulclient.errors.HTTPError as exc:
-        if exc.response.status >= 500:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             pytest.skip(f"Launchpad returned {exc.response.status}")
         raise
     return service

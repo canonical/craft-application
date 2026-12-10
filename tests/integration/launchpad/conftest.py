@@ -1,5 +1,6 @@
 """Configuration items for integration tests."""
 
+import http
 import shutil
 
 import launchpadlib.launchpad
@@ -30,7 +31,7 @@ def anonymous_lplib(cache_dir):
             version="devel",
         )
     except lazr.restfulclient.errors.HTTPError as exc:
-        if exc.response.status >= 500:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
             pytest.skip(f"Launchpad returned {exc.response.status}")
         raise
 
