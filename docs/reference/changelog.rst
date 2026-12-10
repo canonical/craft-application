@@ -25,6 +25,8 @@ Bug fixes
 - Download progress bars from the ``RequestService`` now show their sizes in bytes.
 - When a remote build can't create its Launchpad repository, the original error is
   now reported instead of a misleading "Could not find repository" error.
+- Answering "n" at the remote build's "Cancel builds?" prompt now resumes monitoring
+  the builds instead of exiting.
 - ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
   a ``docs_url``.
 
