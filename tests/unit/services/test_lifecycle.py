@@ -65,7 +65,8 @@ class FakePartsLifecycle(lifecycle.LifecycleService):
         mock_lcm = mock.Mock(spec=LifecycleManager)
         mock_aex = mock.MagicMock(spec=ExecutionContext)
         mock_info = mock.MagicMock(spec=ProjectInfo)
-        mock_info.get_project_var = lambda _: "foo"
+        mock_info.get_project_var = lambda *_, **__: "foo"
+        mock_info.global_environment = {}
         mock_lcm.action_executor.return_value = mock_aex
         mock_lcm.project_info = mock_info
         return mock_lcm
@@ -251,6 +252,25 @@ def test_init_success(app_metadata, fake_project, fake_services, tmp_path):
     assert service._lcm is None
     service.setup()
     assert service._lcm is not None
+    assert service.project_info.project_name == fake_project.name
+    assert service.project_info.global_environment == {
+        "CRAFT_PROJECT_VERSION": fake_project.version,
+    }
+
+
+def test_init_with_project_name_in_manager_kwargs(
+    app_metadata, fake_services, tmp_path
+):
+    service = lifecycle.LifecycleService(
+        app_metadata,
+        fake_services,
+        work_dir=tmp_path,
+        cache_dir=tmp_path,
+        project_name="custom-project-name",
+    )
+    service.setup()
+    assert service._lcm is not None
+    assert service.project_info.project_name == "custom-project-name"
 
 
 @pytest.mark.parametrize(

@@ -173,6 +173,7 @@ class LifecycleService(base.AppService):
             )
             set_plugin_group(plugin_group)
         self._lcm = self._init_lifecycle_manager()
+        self._services.get("project").update_project_environment(self._lcm.project_info)
         callbacks.register_post_step(self.post_prime, step_list=[Step.PRIME])
         callbacks.register_configure_overlay(repositories.enable_overlay_eol)
 
@@ -280,6 +281,8 @@ class LifecycleService(base.AppService):
                 else []
             )
         )
+
+        self._manager_kwargs.setdefault("project_name", self._project.name)
 
         try:
             return LifecycleManager(
