@@ -375,6 +375,8 @@ def test_global_environment(
     assert variables["project_name"] == "environment-project"
     assert variables["project_dir"] == str(tmp_path)
     assert variables["project_version"] == "1.0"
+    assert variables["runtime_project_name"] == "environment-project"
+    assert variables["runtime_project_version"] == "1.0"
     assert variables["arch_build_for"] == "s390x"
     assert variables["arch_triplet_build_for"] == "s390x-linux-gnu"
     assert variables["arch_build_on"] == util.get_host_architecture()
