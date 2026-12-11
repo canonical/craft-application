@@ -15,6 +15,8 @@
 # with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Witchcraft project model."""
 
+from typing import Literal
+
 from craft_application import models
 
 
@@ -33,5 +35,12 @@ class Component(models.CraftBaseModel):
 
 class Project(models.Project):
     """Witchcraft project definition."""
+
+    extensions: list[Literal["potion"]] | None = None
+    """The extensions to apply to the project.
+
+    The project service removes this key once the extensions are applied, so it only
+    appears in the schema of the project file.
+    """
 
     components: dict[str, Component] | None = None

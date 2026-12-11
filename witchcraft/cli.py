@@ -28,6 +28,13 @@ from witchcraft.application import WITCHCRAFT, Witchcraft
 from witchcraft.services import register_services
 
 
+def register_extensions() -> None:
+    """Register Witchcraft's extensions."""
+    craft_application.services.ExtensionService.register(
+        "potion", "PotionExtension", module="witchcraft.extensions"
+    )
+
+
 def register_commands(app: craft_application.Application) -> None:
     """Register extra commands for witchcraft."""
     app.add_command_group("Lifecycle", [TestCommand], ordered=True)
@@ -40,6 +47,7 @@ def create_app() -> craft_application.Application:
     This function is where the app should be configured before running it.
     """
     register_services()
+    register_extensions()
     services = craft_application.ServiceFactory(app=WITCHCRAFT)
 
     # Inject the core24 snap from the host instead of downloading it from the store.

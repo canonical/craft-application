@@ -1,0 +1,30 @@
+summary: test applying extensions
+
+prepare: |
+  . /etc/os-release
+  sed -i  "s/base: ubuntu@24.04/base: ubuntu@${VERSION_ID}/" witchcraft.yaml
+
+execute: |
+  witchcraft pack --ignore=unmaintained --destructive-mode
+
+  mkdir output
+  tar --extract --file extensions-1.0-platform-independent.witchcraft --directory output
+
+  # The extension's new part ran.
+  if ! grep "bubbling" output/potion.txt; then
+    echo "The extension's part was not added."
+    exit 1
+  fi
+
+  # The extension's root and component snippets were applied.
+  sed -i '/^craft-application-version:/d' output/metadata.yaml
+  if ! diff output/metadata.yaml expected-metadata.yaml; then
+    echo "Unexpected metadata."
+    exit 1
+  fi
+
+restore: |
+  witchcraft clean --destructive-mode
+
+  rm -f *.witchcraft
+  rm -rf output

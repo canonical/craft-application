@@ -73,6 +73,9 @@ class ConfigModel(pydantic.BaseModel):
     If unset, this defaults to exiting synchronously before the app exits.
     """
 
+    enable_experimental_extensions: bool = False
+    """Allow projects to use extensions that are experimental on their base."""
+
     experimental_monorepo: bool = False
     """Enable monorepo support, mounting the git working tree root as the build root.
 
