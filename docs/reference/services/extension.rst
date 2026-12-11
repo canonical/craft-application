@@ -13,8 +13,15 @@ Apps register extensions with ``ExtensionService.register()``. To apply them,
 apps call ``ExtensionService.apply_extensions()`` from their
 ``ProjectService._app_preprocess_project()`` override. Extensions are applied in
 alphabetical order, each extension is applied once even if declared more than
-once, and the ``extensions`` key is removed from the project. The
+once, and the declarations are removed from the project. The
 platform passed to each extension is ``None`` when no platform was selected.
+
+By default, extensions are declared in the project's top-level ``extensions``
+key. Apps that declare them elsewhere, such as Snapcraft's per-app
+``apps.<app>.extensions``, override
+``ExtensionService._get_declared_extensions()``. It returns each declared
+extension's targets, such as the apps that declared it, which the extension
+receives as its ``targets`` attribute.
 
 An extension's supported bases and experimental status are checked against the
 project's ``base``, not its ``build-base``, so an extension that supports
@@ -36,6 +43,7 @@ API documentation
 
 .. autoclass:: craft_application.services.ExtensionService
     :members:
+    :private-members: _get_declared_extensions
 
 .. autoclass:: craft_application.extensions.Extension
     :members:

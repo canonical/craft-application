@@ -76,6 +76,7 @@ def test_attributes(platform):
     assert extension.extension_name == "ext"
     assert extension.app_name == "testcraft"
     assert extension.yaml_data == {"name": "x"}
+    assert extension.targets == []
 
 
 @pytest.mark.parametrize(

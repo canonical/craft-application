@@ -168,7 +168,52 @@ def test_apply_passes_context(extension_service, mocker):
         extension_name="testcraft-extension",
         app_name="testcraft",
         platform="my-platform",
+        targets=[],
     )
+
+
+class _AppSnippetExtension(_MinimalExtension):
+    """An extension with a Snapcraft-style app snippet."""
+
+    def apply(self, yaml_data):
+        super().apply(yaml_data)
+        for app_name in self.targets:
+            yaml_data["apps"][app_name]["plugs"] = ["desktop"]
+
+
+class _PerAppExtensionService(services.ExtensionService):
+    """Declares extensions per app, like Snapcraft."""
+
+    def _get_declared_extensions(self, yaml_data):
+        declared: dict[str, list[str]] = {}
+        for app_name, app in yaml_data.get("apps", {}).items():
+            for name in app.pop("extensions", []):
+                declared.setdefault(name, []).append(app_name)
+        return declared
+
+
+def test_apply_overridden_declarations(app_metadata, fake_services):
+    services.ExtensionService.register("desktop", _AppSnippetExtension)
+    data = {
+        "apps": {
+            "one": {"command": "one", "extensions": ["desktop"]},
+            "two": {"command": "two"},
+            "three": {"command": "three", "extensions": ["desktop"]},
+        },
+    }
+
+    _PerAppExtensionService(app_metadata, fake_services).apply_extensions(
+        data, project_root=pathlib.Path(), platform=None
+    )
+
+    assert data == {
+        "apps": {
+            "one": {"command": "one", "plugs": ["desktop"]},
+            "two": {"command": "two"},
+            "three": {"command": "three", "plugs": ["desktop"]},
+        },
+        "parts": {},
+    }
 
 
 def test_apply_unknown_extension(extension_service):
