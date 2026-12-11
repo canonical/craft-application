@@ -12,8 +12,13 @@ project's raw data.
 Apps register extensions with ``ExtensionService.register()``. To apply them,
 apps call ``ExtensionService.apply_extensions()`` from their
 ``ProjectService._app_preprocess_project()`` override. Extensions are applied in
-alphabetical order, and the ``extensions`` key is removed from the project. The
+alphabetical order, each extension is applied once even if declared more than
+once, and the ``extensions`` key is removed from the project. The
 platform passed to each extension is ``None`` when no platform was selected.
+
+An extension's supported bases and experimental status are checked against the
+project's ``base``, not its ``build-base``, so an extension that supports
+``bare`` can be used in a ``bare`` project.
 
 Apps that use extensions should declare the ``extensions`` key in their own
 project model.

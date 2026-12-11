@@ -51,8 +51,8 @@ def merge_snippet(existing: Any, snippet: Any) -> Any:  # noqa: ANN401
     :param snippet: The value provided by the extension.
     :returns: The merged value. The snippet is never modified.
     """
-    # Empty values are treated as unset, so the extension fills them in.
-    if not existing:
+    # Only None means unset; explicit values such as False, 0 or "" are kept.
+    if existing is None:
         return copy.deepcopy(snippet)
 
     if isinstance(existing, list) and isinstance(snippet, list):
@@ -149,9 +149,13 @@ class Extension(abc.ABC):
 
         Applications add their own checks by overriding :meth:`_validate`.
 
+        The supported bases are checked against the project's ``base``, not its
+        ``build-base``, so an extension that supports ``bare`` accepts a ``bare``
+        project.
+
         :raises ExtensionError: If the base is unsupported or part names are invalid.
         """
-        base = get_project_base(self.yaml_data)
+        base = self.yaml_data.get("base")
         supported_bases = self.get_supported_bases()
         if base and supported_bases and base not in supported_bases:
             raise errors.ExtensionError(
@@ -190,14 +194,19 @@ class Extension(abc.ABC):
             yaml_data[key] = merge_snippet(yaml_data.get(key), value)
 
         parts = yaml_data.setdefault("parts", {})
-        for part_name, part in parts.items():
+        for part_name, part in list(parts.items()):
             if not isinstance(part, dict):
                 continue
             snippet = self.get_part_snippet(
                 part_name=part_name, plugin_name=part.get("plugin")
             )
+            if not snippet:
+                continue
+            # Merge into a copy, as parts can share a mapping through a YAML alias.
+            part_copy = copy.deepcopy(part)
             for key, value in snippet.items():
-                part[key] = merge_snippet(part.get(key), value)
+                part_copy[key] = merge_snippet(part_copy.get(key), value)
+            parts[part_name] = part_copy
 
         for part_name, part in self.get_parts_snippet().items():
             parts.setdefault(part_name, copy.deepcopy(part))

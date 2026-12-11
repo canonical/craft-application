@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import TYPE_CHECKING, Any
 
 from craft_application.extensions import Extension, merge_snippet
@@ -42,12 +43,22 @@ class WitchcraftExtension(Extension):
     @override
     def apply(self, yaml_data: dict[str, Any]) -> None:
         super().apply(yaml_data)
-        for component_name, component in (yaml_data.get("components") or {}).items():
+        components = yaml_data.get("components")
+        # Leave invalid data for the project model to report.
+        if not isinstance(components, dict):
+            return
+        for component_name, component in list(components.items()):
             if not isinstance(component, dict):
                 continue
             snippet = self.get_component_snippet(component_name=component_name)
+            if not snippet:
+                continue
+            # Merge into a copy, as components can share a mapping through a
+            # YAML alias.
+            component_copy = copy.deepcopy(component)
             for key, value in snippet.items():
-                component[key] = merge_snippet(component.get(key), value)
+                component_copy[key] = merge_snippet(component_copy.get(key), value)
+            components[component_name] = component_copy
 
 
 class PotionExtension(WitchcraftExtension):

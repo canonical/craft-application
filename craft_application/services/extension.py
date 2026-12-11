@@ -24,7 +24,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from craft_cli import emit
 
 from craft_application import errors
-from craft_application.extensions import get_project_base
 from craft_application.services import base
 
 if TYPE_CHECKING:
@@ -140,7 +139,8 @@ class ExtensionService(base.AppService):
             )
         yaml_data.pop("extensions", None)
 
-        for name in sorted(declared):
+        # Duplicate declarations are applied once.
+        for name in sorted(set(declared)):
             extension = self.get_extension_class(name)(
                 project_root=project_root,
                 yaml_data=copy.deepcopy(yaml_data),
@@ -158,7 +158,7 @@ class ExtensionService(base.AppService):
 
         :raises ExtensionError: If the extension is experimental and not enabled.
         """
-        base_name = get_project_base(extension.yaml_data)
+        base_name = extension.yaml_data.get("base")
         if not extension.is_experimental(base_name):
             return
         if not self._services.get("config").get("enable_experimental_extensions"):

@@ -97,6 +97,9 @@ def test_get_part_name(base, expected):
     [
         (None, {"a": 1}, {"a": 1}),
         ([], ["a"], ["a"]),
+        pytest.param(False, True, False, id="keeps-false"),
+        pytest.param(0, 5, 0, id="keeps-zero"),
+        pytest.param("", "theirs", "", id="keeps-empty-string"),
         ("mine", "theirs", "mine"),
         (["b", "c"], ["a", "b"], ["a", "b", "c"]),
         ([{"x": 1}], [{"y": 2}], [{"y": 2}, {"x": 1}]),
@@ -149,6 +152,22 @@ def test_apply_keeps_user_part():
     assert data["parts"]["ext/part"]["plugin"] == "dump"
 
 
+def test_apply_shared_part_mapping():
+    """Parts sharing one mapping through a YAML alias are merged separately."""
+    shared = {"plugin": "nil"}
+    data = {"base": "ubuntu@24.04", "parts": {"one": shared, "two": shared}}
+
+    class _OnlyOne(_Ext):
+        def get_part_snippet(self, *, part_name, plugin_name):
+            return {"after": ["x"]} if part_name == "one" else {}
+
+    _make(data, cls=_OnlyOne).apply(data)
+
+    assert data["parts"]["one"] == {"plugin": "nil", "after": ["x"]}
+    assert data["parts"]["two"] == {"plugin": "nil"}
+    assert shared == {"plugin": "nil"}
+
+
 @pytest.mark.parametrize("platform", [None, "amd64"])
 def test_minimal_extension(platform):
     testcraft_extensions = importlib.import_module("testcraft.extensions")
@@ -171,9 +190,23 @@ def test_validate_unsupported_base():
         _make({"base": "ubuntu@20.04"}).validate()
 
 
-def test_validate_build_base():
-    with pytest.raises(errors.ExtensionError, match="'ubuntu@22.04'"):
-        _make({"base": "ubuntu@24.04", "build-base": "ubuntu@22.04"}).validate()
+def test_validate_checks_base_not_build_base():
+    """Like Rockcraft, supported bases are checked against ``base``."""
+    _make({"base": "ubuntu@24.04", "build-base": "ubuntu@22.04"}).validate()
+
+
+def test_validate_bare_base():
+    class _Bare(_Ext):
+        @staticmethod
+        def get_supported_bases():
+            return ("bare", "ubuntu@24.04")
+
+    _make({"base": "bare", "build-base": "ubuntu@22.04"}, cls=_Bare).validate()
+
+
+def test_validate_unsupported_bare_base():
+    with pytest.raises(errors.ExtensionError, match="'bare'"):
+        _make({"base": "bare", "build-base": "ubuntu@24.04"}).validate()
 
 
 def test_validate_bad_part_name():

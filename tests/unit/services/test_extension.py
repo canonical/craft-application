@@ -144,6 +144,15 @@ def test_apply_sorted(extension_service):
     assert data == {"applied": ["a", "b"]}
 
 
+def test_apply_duplicates_once(extension_service):
+    services.ExtensionService.register("a", _Recorder)
+    data = {"extensions": ["a", "a"]}
+
+    extension_service.apply_extensions(data, project_root=pathlib.Path(), platform=None)
+
+    assert data == {"applied": ["a"]}
+
+
 def test_apply_passes_context(extension_service, mocker):
     spy = mocker.spy(_MinimalExtension, "__init__")
     data = {"name": "x", "extensions": ["testcraft-extension"]}
@@ -190,6 +199,21 @@ def test_experimental_disabled(extension_service, mocker):
 
     assert exc.value.resolution is not None
     assert "TESTCRAFT_ENABLE_EXPERIMENTAL_EXTENSIONS" in exc.value.resolution
+
+
+def test_experimental_uses_base_not_build_base(extension_service, mocker):
+    """Like Rockcraft, ``is_experimental`` receives the project's ``base``."""
+    spy = mocker.spy(_Experimental, "is_experimental")
+    services.ExtensionService.register("experimental", _Experimental)
+    mocker.patch.object(services.ConfigService, "get", return_value=True)
+
+    extension_service.apply_extensions(
+        {"extensions": ["experimental"], "base": "bare", "build-base": "ubuntu@24.04"},
+        project_root=pathlib.Path(),
+        platform=None,
+    )
+
+    spy.assert_called_with("bare")
 
 
 def test_experimental_enabled(extension_service, mocker, emitter):
@@ -254,3 +278,41 @@ def test_witchcraft_extension_user_part(app_metadata, fake_services):
         "potion/brewing": {"plugin": "dump"},
         "mine": {"plugin": "nil", "after": ["potion/brewing"]},
     }
+
+
+@pytest.mark.parametrize("components", [["vial"], "vial", 1])
+def test_witchcraft_extension_invalid_components(
+    app_metadata, fake_services, components
+):
+    """Invalid components are left for the project model to report."""
+    witchcraft_extensions = importlib.import_module("witchcraft.extensions")
+    services.ExtensionService.register("potion", witchcraft_extensions.PotionExtension)
+    data = {"base": "ubuntu@24.04", "extensions": ["potion"], "components": components}
+
+    services.ExtensionService(app_metadata, fake_services).apply_extensions(
+        data, project_root=pathlib.Path(), platform=None
+    )
+
+    assert data["components"] == components
+
+
+def test_witchcraft_extension_shared_component_mapping(app_metadata, fake_services):
+    """Components sharing one mapping through a YAML alias get their own summary."""
+    witchcraft_extensions = importlib.import_module("witchcraft.extensions")
+    services.ExtensionService.register("potion", witchcraft_extensions.PotionExtension)
+    shared = {"version": "1"}
+    data = {
+        "base": "ubuntu@24.04",
+        "extensions": ["potion"],
+        "components": {"vial": shared, "flask": shared},
+    }
+
+    services.ExtensionService(app_metadata, fake_services).apply_extensions(
+        data, project_root=pathlib.Path(), platform=None
+    )
+
+    assert data["components"] == {
+        "vial": {"version": "1", "summary": "A magical vial"},
+        "flask": {"version": "1", "summary": "A magical flask"},
+    }
+    assert shared == {"version": "1"}
