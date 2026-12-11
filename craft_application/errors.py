@@ -628,3 +628,7 @@ class StoreRemoteUnavailableError(CraftError):
 
 class CommitWorkflowTimeoutError(CraftError):
     """Error raised if commit-workflow times out."""
+
+
+class ExtensionError(CraftError):
+    """Errors related to extensions."""

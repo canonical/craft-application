@@ -1,0 +1,256 @@
+# This file is part of craft-application.
+#
+# Copyright 2026 Canonical Ltd.
+#
+# This program is free software: you can redistribute it and/or modify it
+# under the terms of the GNU Lesser General Public License version 3, as
+# published by the Free Software Foundation.
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT
+# ANY WARRANTY; without even the implied warranties of MERCHANTABILITY,
+# SATISFACTORY QUALITY, or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+# Lesser General Public License for more details.
+#
+# You should have received a copy of the GNU Lesser General Public License along
+# with this program.  If not, see <http://www.gnu.org/licenses/>.
+"""Tests for the extension service."""
+
+import importlib
+import pathlib
+
+import pytest
+from craft_application import errors, services
+from craft_application.extensions import Extension
+
+
+class _MinimalExtension(Extension):
+    @staticmethod
+    def get_supported_bases():
+        return ()
+
+    @staticmethod
+    def is_experimental(base):
+        return False
+
+
+class _Experimental(_MinimalExtension):
+    @staticmethod
+    def is_experimental(base):
+        return True
+
+
+class _Recorder(_MinimalExtension):
+    """Records the order extensions are applied in."""
+
+    def apply(self, yaml_data):
+        yaml_data.setdefault("applied", []).append(self.extension_name)
+
+
+@pytest.fixture
+def extension_service(app_metadata, fake_services) -> services.ExtensionService:
+    services.ExtensionService.register("testcraft-extension", _MinimalExtension)
+    return services.ExtensionService(app_metadata, fake_services)
+
+
+def test_service_factory(fake_services):
+    assert isinstance(fake_services.get("extension"), services.ExtensionService)
+
+
+def test_register_by_name_requires_module():
+    with pytest.raises(KeyError):
+        services.ExtensionService.register("x", "TestcraftExtension")
+
+
+def test_register_by_class_forbids_module():
+    with pytest.raises(KeyError):
+        services.ExtensionService.register("x", _MinimalExtension, module="m")
+
+
+def test_lazy_registration(extension_service):
+    services.ExtensionService.register(
+        "lazy", "TestcraftExtension", module="testcraft.extensions"
+    )
+    testcraft_extensions = importlib.import_module("testcraft.extensions")
+
+    assert (
+        extension_service.get_extension_class("lazy")
+        is testcraft_extensions.TestcraftExtension
+    )
+
+
+def test_unregister(extension_service):
+    services.ExtensionService.unregister("testcraft-extension")
+
+    assert extension_service.get_extension_names() == []
+
+
+def test_get_extension_names(extension_service):
+    services.ExtensionService.register("a-extension", _MinimalExtension)
+
+    assert extension_service.get_extension_names() == [
+        "a-extension",
+        "testcraft-extension",
+    ]
+
+
+def test_unknown_extension(extension_service):
+    with pytest.raises(errors.ExtensionError, match="'nope' does not exist") as exc:
+        extension_service.get_extension_class("nope")
+
+    assert exc.value.resolution == "Available extensions: 'testcraft-extension'."
+
+
+def test_unknown_extension_none_registered(extension_service):
+    services.ExtensionService.reset()
+
+    with pytest.raises(errors.ExtensionError) as exc:
+        extension_service.get_extension_class("nope")
+
+    assert exc.value.resolution == "No extensions are available for this application."
+
+
+@pytest.mark.parametrize("platform", [None, "amd64"])
+def test_apply_extensions(extension_service, platform):
+    data = {"extensions": ["testcraft-extension"], "parts": {}}
+
+    extension_service.apply_extensions(
+        data, project_root=pathlib.Path(), platform=platform
+    )
+
+    assert data == {"parts": {}}
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"name": "x"},
+        {"name": "x", "extensions": None},
+        {"name": "x", "extensions": []},
+    ],
+)
+def test_apply_no_extensions(extension_service, data):
+    extension_service.apply_extensions(data, project_root=pathlib.Path(), platform=None)
+
+    assert data == {"name": "x"}
+
+
+def test_apply_sorted(extension_service):
+    services.ExtensionService.register("b", _Recorder)
+    services.ExtensionService.register("a", _Recorder)
+    data = {"extensions": ["b", "a"]}
+
+    extension_service.apply_extensions(data, project_root=pathlib.Path(), platform=None)
+
+    assert data == {"applied": ["a", "b"]}
+
+
+def test_apply_passes_context(extension_service, mocker):
+    spy = mocker.spy(_MinimalExtension, "__init__")
+    data = {"name": "x", "extensions": ["testcraft-extension"]}
+
+    extension_service.apply_extensions(
+        data, project_root=pathlib.Path("/root"), platform="my-platform"
+    )
+
+    spy.assert_called_once_with(
+        mocker.ANY,
+        project_root=pathlib.Path("/root"),
+        yaml_data={"name": "x"},
+        extension_name="testcraft-extension",
+        app_name="testcraft",
+        platform="my-platform",
+    )
+
+
+def test_apply_unknown_extension(extension_service):
+    with pytest.raises(errors.ExtensionError, match="does not exist"):
+        extension_service.apply_extensions(
+            {"extensions": ["nope"]}, project_root=pathlib.Path(), platform=None
+        )
+
+
+@pytest.mark.parametrize("declared", ["foo", [1], {"a": "b"}, "", 0, {}, False])
+def test_apply_invalid_declaration(extension_service, declared):
+    with pytest.raises(errors.ExtensionError, match="must be a list"):
+        extension_service.apply_extensions(
+            {"extensions": declared}, project_root=pathlib.Path(), platform=None
+        )
+
+
+def test_experimental_disabled(extension_service, mocker):
+    services.ExtensionService.register("experimental", _Experimental)
+    mocker.patch.object(services.ConfigService, "get", return_value=False)
+
+    with pytest.raises(errors.ExtensionError, match="is experimental") as exc:
+        extension_service.apply_extensions(
+            {"extensions": ["experimental"], "base": "ubuntu@24.04"},
+            project_root=pathlib.Path(),
+            platform=None,
+        )
+
+    assert exc.value.resolution is not None
+    assert "TESTCRAFT_ENABLE_EXPERIMENTAL_EXTENSIONS" in exc.value.resolution
+
+
+def test_experimental_enabled(extension_service, mocker, emitter):
+    services.ExtensionService.register("experimental", _Experimental)
+    mocker.patch.object(services.ConfigService, "get", return_value=True)
+
+    extension_service.apply_extensions(
+        {"extensions": ["experimental"], "base": "ubuntu@24.04"},
+        project_root=pathlib.Path(),
+        platform=None,
+    )
+
+    emitter.assert_progress(
+        "*EXPERIMENTAL* extension 'experimental' enabled", permanent=True
+    )
+
+
+@pytest.mark.parametrize(
+    ("base", "part_name"),
+    [("ubuntu@24.04", "potion/brewing"), ("ubuntu@26.04", "potion.brewing")],
+)
+def test_witchcraft_extension(app_metadata, fake_services, base, part_name):
+    """Witchcraft's extension uses every snippet, including its own component one."""
+    witchcraft_extensions = importlib.import_module("witchcraft.extensions")
+    services.ExtensionService.register("potion", witchcraft_extensions.PotionExtension)
+    data = {
+        "base": base,
+        "extensions": ["potion"],
+        "parts": {"mine": {"plugin": "nil"}},
+        "components": {"vial": {"version": "1"}, "flask": {"summary": "mine"}},
+    }
+
+    services.ExtensionService(app_metadata, fake_services).apply_extensions(
+        data, project_root=pathlib.Path(), platform="amd64"
+    )
+
+    assert "extensions" not in data
+    assert data["title"] == "Potion Cauldron"
+    assert data["parts"]["mine"]["after"] == [part_name]
+    assert data["parts"][part_name]["plugin"] == "nil"
+    assert data["components"] == {
+        "vial": {"version": "1", "summary": "A magical vial"},
+        "flask": {"summary": "mine"},
+    }
+
+
+def test_witchcraft_extension_user_part(app_metadata, fake_services):
+    """A user part that replaces the extension's part doesn't depend on itself."""
+    witchcraft_extensions = importlib.import_module("witchcraft.extensions")
+    services.ExtensionService.register("potion", witchcraft_extensions.PotionExtension)
+    data = {
+        "base": "ubuntu@24.04",
+        "extensions": ["potion"],
+        "parts": {"potion/brewing": {"plugin": "dump"}, "mine": {"plugin": "nil"}},
+    }
+
+    services.ExtensionService(app_metadata, fake_services).apply_extensions(
+        data, project_root=pathlib.Path(), platform=None
+    )
+
+    assert data["parts"] == {
+        "potion/brewing": {"plugin": "dump"},
+        "mine": {"plugin": "nil", "after": ["potion/brewing"]},
+    }
