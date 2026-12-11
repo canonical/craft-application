@@ -15,8 +15,14 @@ Changelog
 
     For a complete list of commits, check out the `1.2.3`_ release on GitHub.
 
-7.5.3 (unreleased)
+7.6.0 (unreleased)
 ------------------
+
+Services
+========
+
+- The ``lp-test`` testing backend now passes OpenStack application credentials as
+  ``clouds.yaml`` content to Spread.
 
 Bug fixes
 =========
@@ -33,13 +39,12 @@ Documentation
 
 - Add a :ref:`explanation-build-slices` explanation.
 
-For a complete list of commits, check out the `7.5.3`_ release on GitHub.
+For a complete list of commits, check out the `7.6.0`_ release on GitHub.
 
 7.5.2 (2026-12-09)
 ------------------
 
 Bug fixes
-=========
 
 - The ``overlay-recommended-packages`` part key now supports advanced grammar.
 
@@ -1558,4 +1563,4 @@ For a complete list of commits, check out the `2.7.0`_ release on GitHub.
 .. _7.5.0: https://github.com/canonical/craft-application/releases/tag/7.5.0
 .. _7.5.1: https://github.com/canonical/craft-application/releases/tag/7.5.1
 .. _7.5.2: https://github.com/canonical/craft-application/releases/tag/7.5.2
-.. _7.5.3: https://github.com/canonical/craft-application/releases/tag/7.5.3
+.. _7.6.0: https://github.com/canonical/craft-application/releases/tag/7.6.0
