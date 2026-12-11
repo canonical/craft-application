@@ -21,7 +21,7 @@ import abc
 import copy
 from typing import TYPE_CHECKING, Any, cast, final
 
-from craft_application import _const, errors
+from craft_application import errors
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -103,15 +103,25 @@ class Extension(abc.ABC):
     @staticmethod
     @abc.abstractmethod
     def get_supported_bases() -> Sequence[str]:
-        """Return the bases this extension supports. An empty sequence means all."""
+        """Return the bases this extension supports.
+
+        :returns: The supported bases. An empty sequence means all bases.
+        """
 
     @staticmethod
     @abc.abstractmethod
     def is_experimental(base: str | None) -> bool:
-        """Return whether this extension is experimental for the given base."""
+        """Return whether this extension is experimental for the given base.
+
+        :param base: The project's base, or None if it doesn't declare one.
+        :returns: True if the extension is experimental on this base.
+        """
 
     def get_root_snippet(self) -> dict[str, Any]:
-        """Return the snippet to merge into the root of the project."""
+        """Return the snippet to merge into the root of the project.
+
+        :returns: The keys and values to merge into the project root.
+        """
         return {}
 
     def get_part_snippet(
@@ -120,13 +130,20 @@ class Extension(abc.ABC):
         part_name: str,  # noqa: ARG002 (for subclasses)
         plugin_name: str | None,  # noqa: ARG002 (for subclasses)
     ) -> dict[str, Any]:
-        """Return the snippet to merge into an existing part."""
+        """Return the snippet to merge into an existing part.
+
+        :param part_name: The name of the part.
+        :param plugin_name: The part's plugin, or None if it doesn't declare one.
+        :returns: The keys and values to merge into the part.
+        """
         return {}
 
     def get_parts_snippet(self) -> dict[str, Any]:
         """Return new parts to add to the project.
 
         Part names must be created with :meth:`get_part_name`.
+
+        :returns: A mapping of part names to part definitions.
         """
         return {}
 
@@ -134,13 +151,17 @@ class Extension(abc.ABC):
     def _part_name_separator(self) -> str:
         """The separator between the extension name and its part names.
 
-        Older bases allow '/' in part names, newer ones don't.
+        This is '.' on every base. Applications that need another separator,
+        such as '/' on older bases, override this.
         """
-        base = get_project_base(self.yaml_data)
-        return "/" if base in _const.BASES_ALLOW_SLASH_IN_PART_NAME else "."
+        return "."
 
     def get_part_name(self, part: str) -> str:
-        """Return the full name of a part added by this extension."""
+        """Return the full name of a part added by this extension.
+
+        :param part: The name of the part within this extension.
+        :returns: The part name, prefixed with the extension name.
+        """
         return f"{self.extension_name}{self._part_name_separator}{part}"
 
     @final
@@ -189,6 +210,8 @@ class Extension(abc.ABC):
         new parts.
 
         Applications can override this to apply additional snippet sections.
+
+        :param yaml_data: The raw project data to modify.
         """
         for key, value in self.get_root_snippet().items():
             yaml_data[key] = merge_snippet(yaml_data.get(key), value)

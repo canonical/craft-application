@@ -58,7 +58,7 @@ def test_service_factory(fake_services):
 
 def test_register_by_name_requires_module():
     with pytest.raises(KeyError):
-        services.ExtensionService.register("x", "TestcraftExtension")
+        services.ExtensionService.register("x", "PotionExtension")
 
 
 def test_register_by_class_forbids_module():
@@ -68,13 +68,13 @@ def test_register_by_class_forbids_module():
 
 def test_lazy_registration(extension_service):
     services.ExtensionService.register(
-        "lazy", "TestcraftExtension", module="testcraft.extensions"
+        "lazy", "PotionExtension", module="witchcraft.extensions"
     )
-    testcraft_extensions = importlib.import_module("testcraft.extensions")
+    witchcraft_extensions = importlib.import_module("witchcraft.extensions")
 
     assert (
         extension_service.get_extension_class("lazy")
-        is testcraft_extensions.TestcraftExtension
+        is witchcraft_extensions.PotionExtension
     )
 
 
@@ -134,23 +134,44 @@ def test_apply_no_extensions(extension_service, data):
     assert data == {"name": "x"}
 
 
-def test_apply_sorted(extension_service):
+def test_apply_declaration_order(extension_service):
+    """By default, extensions are applied in the order they're declared in."""
     services.ExtensionService.register("b", _Recorder)
     services.ExtensionService.register("a", _Recorder)
     data = {"extensions": ["b", "a"]}
 
     extension_service.apply_extensions(data, project_root=pathlib.Path(), platform=None)
 
+    assert data == {"applied": ["b", "a"]}
+
+
+class _SortedExtensionService(services.ExtensionService):
+    """Applies extensions alphabetically, like Rockcraft."""
+
+    def _get_declared_extensions(self, yaml_data):
+        return sorted(super()._get_declared_extensions(yaml_data))
+
+
+def test_apply_overridden_order(app_metadata, fake_services):
+    services.ExtensionService.register("b", _Recorder)
+    services.ExtensionService.register("a", _Recorder)
+    data = {"extensions": ["b", "a"]}
+
+    _SortedExtensionService(app_metadata, fake_services).apply_extensions(
+        data, project_root=pathlib.Path(), platform=None
+    )
+
     assert data == {"applied": ["a", "b"]}
 
 
 def test_apply_duplicates_once(extension_service):
     services.ExtensionService.register("a", _Recorder)
-    data = {"extensions": ["a", "a"]}
+    services.ExtensionService.register("b", _Recorder)
+    data = {"extensions": ["b", "a", "b"]}
 
     extension_service.apply_extensions(data, project_root=pathlib.Path(), platform=None)
 
-    assert data == {"applied": ["a"]}
+    assert data == {"applied": ["b", "a"]}
 
 
 def test_apply_passes_context(extension_service, mocker):
@@ -282,11 +303,8 @@ def test_experimental_enabled(extension_service, mocker, emitter):
     )
 
 
-@pytest.mark.parametrize(
-    ("base", "part_name"),
-    [("ubuntu@24.04", "potion/brewing"), ("ubuntu@26.04", "potion.brewing")],
-)
-def test_witchcraft_extension(app_metadata, fake_services, base, part_name):
+@pytest.mark.parametrize("base", ["ubuntu@24.04", "ubuntu@26.04"])
+def test_witchcraft_extension(app_metadata, fake_services, base):
     """Witchcraft's extension uses every snippet, including its own component one."""
     witchcraft_extensions = importlib.import_module("witchcraft.extensions")
     services.ExtensionService.register("potion", witchcraft_extensions.PotionExtension)
@@ -303,8 +321,8 @@ def test_witchcraft_extension(app_metadata, fake_services, base, part_name):
 
     assert "extensions" not in data
     assert data["title"] == "Potion Cauldron"
-    assert data["parts"]["mine"]["after"] == [part_name]
-    assert data["parts"][part_name]["plugin"] == "nil"
+    assert data["parts"]["mine"]["after"] == ["potion.brewing"]
+    assert data["parts"]["potion.brewing"]["plugin"] == "nil"
     assert data["components"] == {
         "vial": {"version": "1", "summary": "A magical vial"},
         "flask": {"summary": "mine"},
@@ -318,7 +336,7 @@ def test_witchcraft_extension_user_part(app_metadata, fake_services):
     data = {
         "base": "ubuntu@24.04",
         "extensions": ["potion"],
-        "parts": {"potion/brewing": {"plugin": "dump"}, "mine": {"plugin": "nil"}},
+        "parts": {"potion.brewing": {"plugin": "dump"}, "mine": {"plugin": "nil"}},
     }
 
     services.ExtensionService(app_metadata, fake_services).apply_extensions(
@@ -326,8 +344,8 @@ def test_witchcraft_extension_user_part(app_metadata, fake_services):
     )
 
     assert data["parts"] == {
-        "potion/brewing": {"plugin": "dump"},
-        "mine": {"plugin": "nil", "after": ["potion/brewing"]},
+        "potion.brewing": {"plugin": "dump"},
+        "mine": {"plugin": "nil", "after": ["potion.brewing"]},
     }
 
 

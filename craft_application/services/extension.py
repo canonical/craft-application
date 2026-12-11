@@ -67,6 +67,7 @@ class ExtensionService(base.AppService):
     def unregister(cls, name: str) -> None:
         """Remove an extension from the registry.
 
+        :param name: The name of the extension.
         :raises KeyError: If no extension has this name.
         """
         del cls._extension_classes[name]
@@ -78,13 +79,18 @@ class ExtensionService(base.AppService):
 
     @classmethod
     def get_extension_names(cls) -> list[str]:
-        """Get the names of all registered extensions, sorted."""
+        """Get the names of all registered extensions.
+
+        :returns: The extension names, sorted.
+        """
         return sorted(cls._extension_classes)
 
     @classmethod
     def get_extension_class(cls, name: str) -> type[Extension]:
         """Get an extension class by name, importing it if necessary.
 
+        :param name: The name of the extension.
+        :returns: The extension class.
         :raises ExtensionError: If no extension has this name.
         """
         if name not in cls._extension_classes:
@@ -111,10 +117,10 @@ class ExtensionService(base.AppService):
     ) -> None:
         """Apply the extensions declared in a project to its raw data, in place.
 
-        Extensions are applied in alphabetical order so the result doesn't depend
-        on the order they're declared in. Each extension is applied once and sees
-        the project as modified by the extensions before it. Declarations are
-        collected by :meth:`_get_declared_extensions`.
+        Extensions are applied in the order returned by
+        :meth:`_get_declared_extensions`, which is the order they're declared in
+        unless the application overrides it. Each extension is applied once and
+        sees the project as modified by the extensions before it.
 
         This should be called on the raw project before it is rendered as a model.
 
@@ -127,8 +133,8 @@ class ExtensionService(base.AppService):
         """
         declared = self._get_declared_extensions(yaml_data)
 
-        # Duplicate declarations are applied once.
-        for name in sorted(set(declared)):
+        # Duplicate declarations are applied once, at their first position.
+        for name in dict.fromkeys(declared):
             extension = self.get_extension_class(name)(
                 project_root=project_root,
                 yaml_data=copy.deepcopy(yaml_data),
@@ -145,16 +151,19 @@ class ExtensionService(base.AppService):
         """Collect the names of the extensions declared in a project.
 
         By default, extensions are declared in the project's top-level
-        ``extensions`` key, which this removes from the project.
+        ``extensions`` key, which this removes from the project. The names are
+        returned in the order they're declared in.
 
-        Applications that declare extensions elsewhere override this. For example,
-        Snapcraft declares them in ``apps.<app>.extensions``. Its override can
-        return the names from every app and leave the declarations in place, so
-        its extensions can check which apps declared them.
+        Applications override this to change where extensions are declared or the
+        order they're applied in. For example, Rockcraft can sort the names so
+        extensions are applied alphabetically. Snapcraft declares them in
+        ``apps.<app>.extensions``, so its override can return the names from
+        every app and leave the declarations in place, so its extensions can check
+        which apps declared them.
 
         :param yaml_data: The raw project data.
-        :returns: The names of the declared extensions. Duplicates are allowed and
-            each extension is applied once.
+        :returns: The names of the declared extensions, in the order to apply them.
+            Duplicates are allowed and each extension is applied once.
         :raises ExtensionError: If the declarations are invalid.
         """
         # Only a missing or null key means "no extensions"; other falsey values
@@ -174,6 +183,7 @@ class ExtensionService(base.AppService):
     def _check_experimental(self, extension: Extension) -> None:
         """Ensure experimental extensions are only used when enabled.
 
+        :param extension: The extension to check.
         :raises ExtensionError: If the extension is experimental and not enabled.
         """
         base_name = extension.yaml_data.get("base")

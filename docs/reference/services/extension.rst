@@ -12,15 +12,20 @@ project's raw data.
 Apps register extensions with ``ExtensionService.register()``. To apply them,
 apps call ``ExtensionService.apply_extensions()`` from their
 ``ProjectService._app_preprocess_project()`` override. Extensions are applied in
-alphabetical order, each extension is applied once even if declared more than
-once, and the declarations are removed from the project. The
+the order they're declared in, each extension is applied once even if declared
+more than once, and the declarations are removed from the project. The
 platform passed to each extension is ``None`` when no platform was selected.
 
 By default, extensions are declared in the project's top-level ``extensions``
-key. Apps that declare them elsewhere, such as Snapcraft's per-app
-``apps.<app>.extensions``, override
-``ExtensionService._get_declared_extensions()`` to return the declared extension
-names. Such apps' extensions check which parts of the project declared them.
+key. Apps override ``ExtensionService._get_declared_extensions()`` to change
+where extensions are declared or the order they're applied in. For example,
+Rockcraft can sort the names to apply extensions alphabetically, and Snapcraft
+can return the names declared in each app's ``apps.<app>.extensions``. Such
+apps' extensions check which parts of the project declared them.
+
+Parts added by an extension are named ``<extension>.<part>``, as ``/`` isn't
+allowed in part names on newer bases. Apps that need another separator override
+``Extension._part_name_separator``.
 
 An extension's supported bases and experimental status are checked against the
 project's ``base``, not its ``build-base``, so an extension that supports
@@ -46,7 +51,7 @@ API documentation
 
 .. autoclass:: craft_application.extensions.Extension
     :members:
-    :private-members: _validate
+    :private-members: _validate, _part_name_separator
 
 .. autofunction:: craft_application.extensions.merge_snippet
 

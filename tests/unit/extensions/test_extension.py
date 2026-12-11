@@ -15,7 +15,6 @@
 # with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Tests for the extension base class."""
 
-import importlib
 import pathlib
 
 import pytest
@@ -79,17 +78,24 @@ def test_attributes(platform):
 
 
 @pytest.mark.parametrize(
-    ("base", "expected"),
-    [
-        pytest.param(None, "ext.part", id="no-base"),
-        pytest.param("ubuntu@24.04", "ext/part", id="slash-base"),
-        pytest.param("ubuntu@26.04", "ext.part", id="dot-base"),
-    ],
+    "yaml_data", [{}, {"base": "ubuntu@24.04"}, {"base": "ubuntu@26.04"}]
 )
-def test_get_part_name(base, expected):
-    yaml_data = {"base": base} if base else {}
+def test_get_part_name(yaml_data):
+    assert _make(yaml_data).get_part_name("part") == "ext.part"
 
-    assert _make(yaml_data).get_part_name("part") == expected
+
+def test_get_part_name_overridden_separator():
+    """Applications can override the separator, for example to keep '/'."""
+
+    class _Slash(_Ext):
+        @property
+        def _part_name_separator(self):
+            return "/"
+
+    extension = _make({}, cls=_Slash)
+
+    assert extension.get_part_name("part") == "ext/part"
+    extension.validate()
 
 
 @pytest.mark.parametrize(
@@ -137,19 +143,19 @@ def test_apply():
         "summary": "mine",
         "tags": ["a", "b", "c"],
         "parts": {
-            "mypart": {"plugin": "nil", "after": ["ext/part"]},
+            "mypart": {"plugin": "nil", "after": ["ext.part"]},
             "other": {"plugin": "dump"},
-            "ext/part": {"plugin": "nil"},
+            "ext.part": {"plugin": "nil"},
         },
     }
 
 
 def test_apply_keeps_user_part():
-    data = {"base": "ubuntu@24.04", "parts": {"ext/part": {"plugin": "dump"}}}
+    data = {"base": "ubuntu@24.04", "parts": {"ext.part": {"plugin": "dump"}}}
 
     _make(data).apply(data)
 
-    assert data["parts"]["ext/part"]["plugin"] == "dump"
+    assert data["parts"]["ext.part"]["plugin"] == "dump"
 
 
 def test_apply_shared_part_mapping():
@@ -168,11 +174,22 @@ def test_apply_shared_part_mapping():
     assert shared == {"plugin": "nil"}
 
 
+class _Minimal(Extension):
+    """The bare minimum extension: it implements only the required methods."""
+
+    @staticmethod
+    def get_supported_bases():
+        return ()
+
+    @staticmethod
+    def is_experimental(base):
+        return False
+
+
 @pytest.mark.parametrize("platform", [None, "amd64"])
 def test_minimal_extension(platform):
-    testcraft_extensions = importlib.import_module("testcraft.extensions")
     data = {"parts": {"p": {"plugin": "nil"}}}
-    extension = _make(data, platform, cls=testcraft_extensions.TestcraftExtension)
+    extension = _make(data, platform, cls=_Minimal)
 
     extension.validate()
     extension.apply(data)
