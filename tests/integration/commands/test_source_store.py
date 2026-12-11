@@ -259,11 +259,6 @@ def test_rejecting_incorrect_plane_arg(
 
 
 @pytest.fixture
-def project_yaml_filename() -> str:
-    return "testcraft.yaml"
-
-
-@pytest.fixture
 def setup_origin_command(app_metadata, fake_services) -> SetupOriginCommand:
     return SetupOriginCommand({"app": app_metadata, "services": fake_services})
 
