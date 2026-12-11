@@ -19,9 +19,8 @@ platform passed to each extension is ``None`` when no platform was selected.
 By default, extensions are declared in the project's top-level ``extensions``
 key. Apps that declare them elsewhere, such as Snapcraft's per-app
 ``apps.<app>.extensions``, override
-``ExtensionService._get_declared_extensions()``. It returns each declared
-extension's targets, such as the apps that declared it, which the extension
-receives as its ``targets`` attribute.
+``ExtensionService._get_declared_extensions()`` to return the declared extension
+names. Such apps' extensions check which parts of the project declared them.
 
 An extension's supported bases and experimental status are checked against the
 project's ``base``, not its ``build-base``, so an extension that supports

@@ -114,7 +114,7 @@ class ExtensionService(base.AppService):
         Extensions are applied in alphabetical order so the result doesn't depend
         on the order they're declared in. Each extension is applied once and sees
         the project as modified by the extensions before it. Declarations are
-        collected and removed by :meth:`_get_declared_extensions`.
+        collected by :meth:`_get_declared_extensions`.
 
         This should be called on the raw project before it is rendered as a model.
 
@@ -127,43 +127,41 @@ class ExtensionService(base.AppService):
         """
         declared = self._get_declared_extensions(yaml_data)
 
-        for name in sorted(declared):
+        # Duplicate declarations are applied once.
+        for name in sorted(set(declared)):
             extension = self.get_extension_class(name)(
                 project_root=project_root,
                 yaml_data=copy.deepcopy(yaml_data),
                 extension_name=name,
                 app_name=self._app.name,
                 platform=platform,
-                targets=declared[name],
             )
             extension.validate()
             self._check_experimental(extension)
             emit.debug(f"Applying extension {name!r}")
             extension.apply(yaml_data)
 
-    def _get_declared_extensions(
-        self, yaml_data: dict[str, Any]
-    ) -> dict[str, list[str]]:
-        """Collect the extensions declared in a project and remove the declarations.
+    def _get_declared_extensions(self, yaml_data: dict[str, Any]) -> list[str]:
+        """Collect the names of the extensions declared in a project.
 
         By default, extensions are declared in the project's top-level
-        ``extensions`` key and apply to the whole project, so their targets are
-        empty.
+        ``extensions`` key, which this removes from the project.
 
         Applications that declare extensions elsewhere override this. For example,
-        Snapcraft declares them in ``apps.<app>.extensions`` and returns the names
-        of the apps that declared each extension as its targets, so an extension
-        can merge its app snippet into only those apps.
+        Snapcraft declares them in ``apps.<app>.extensions``. Its override can
+        return the names from every app and leave the declarations in place, so
+        its extensions can check which apps declared them.
 
-        :param yaml_data: The raw project data, modified in place.
-        :returns: A mapping of each declared extension's name to its targets.
+        :param yaml_data: The raw project data.
+        :returns: The names of the declared extensions. Duplicates are allowed and
+            each extension is applied once.
         :raises ExtensionError: If the declarations are invalid.
         """
         # Only a missing or null key means "no extensions"; other falsey values
         # such as "" or {} are invalid and must not be silently accepted.
         declared = yaml_data.pop("extensions", None)
         if declared is None:
-            return {}
+            return []
         if not isinstance(declared, list) or not all(
             isinstance(name, str) for name in declared
         ):
@@ -171,7 +169,7 @@ class ExtensionService(base.AppService):
                 "The 'extensions' key must be a list of extension names.",
                 resolution="Ensure all entries in 'extensions' are strings.",
             )
-        return {name: [] for name in declared}
+        return declared
 
     def _check_experimental(self, extension: Extension) -> None:
         """Ensure experimental extensions are only used when enabled.

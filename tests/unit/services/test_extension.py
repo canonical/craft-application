@@ -168,31 +168,33 @@ def test_apply_passes_context(extension_service, mocker):
         extension_name="testcraft-extension",
         app_name="testcraft",
         platform="my-platform",
-        targets=[],
     )
 
 
 class _AppSnippetExtension(_MinimalExtension):
-    """An extension with a Snapcraft-style app snippet."""
+    """An extension that checks which apps declared it, like Snapcraft's."""
 
     def apply(self, yaml_data):
         super().apply(yaml_data)
-        for app_name in self.targets:
-            yaml_data["apps"][app_name]["plugs"] = ["desktop"]
+        for app in yaml_data["apps"].values():
+            if self.extension_name in app.get("extensions", []):
+                app["plugs"] = ["desktop"]
 
 
 class _PerAppExtensionService(services.ExtensionService):
     """Declares extensions per app, like Snapcraft."""
 
     def _get_declared_extensions(self, yaml_data):
-        declared: dict[str, list[str]] = {}
-        for app_name, app in yaml_data.get("apps", {}).items():
-            for name in app.pop("extensions", []):
-                declared.setdefault(name, []).append(app_name)
-        return declared
+        # The declarations stay in place so extensions can see which apps use them.
+        return [
+            name
+            for app in yaml_data.get("apps", {}).values()
+            for name in app.get("extensions", [])
+        ]
 
 
 def test_apply_overridden_declarations(app_metadata, fake_services):
+    """An app can declare extensions per app; each extension is applied once."""
     services.ExtensionService.register("desktop", _AppSnippetExtension)
     data = {
         "apps": {
@@ -208,9 +210,13 @@ def test_apply_overridden_declarations(app_metadata, fake_services):
 
     assert data == {
         "apps": {
-            "one": {"command": "one", "plugs": ["desktop"]},
+            "one": {"command": "one", "extensions": ["desktop"], "plugs": ["desktop"]},
             "two": {"command": "two"},
-            "three": {"command": "three", "plugs": ["desktop"]},
+            "three": {
+                "command": "three",
+                "extensions": ["desktop"],
+                "plugs": ["desktop"],
+            },
         },
         "parts": {},
     }

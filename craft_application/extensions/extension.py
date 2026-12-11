@@ -76,8 +76,6 @@ class Extension(abc.ABC):
     add new parts. Applications that need other kinds of snippets, such as
     Snapcraft's app snippet, can subclass this class, add a ``get_*_snippet()``
     method and override :meth:`apply` to merge it with :func:`merge_snippet`.
-    Such an override can use :attr:`targets` to merge only into the parts of the
-    project that declared the extension.
 
     :ivar project_root: The directory containing the project file.
     :ivar yaml_data: A copy of the raw project as it was before this extension.
@@ -85,8 +83,6 @@ class Extension(abc.ABC):
     :ivar app_name: The name of the application.
     :ivar platform: The name of the platform being processed, or None if no
         platform was selected.
-    :ivar targets: What this extension was declared on, such as the names of
-        Snapcraft apps that list it. Empty when it applies to the whole project.
     """
 
     def __init__(
@@ -97,14 +93,12 @@ class Extension(abc.ABC):
         extension_name: str,
         app_name: str,
         platform: str | None = None,
-        targets: Sequence[str] = (),
     ) -> None:
         self.project_root = project_root
         self.yaml_data = yaml_data
         self.extension_name = extension_name
         self.app_name = app_name
         self.platform = platform
-        self.targets = list(targets)
 
     @staticmethod
     @abc.abstractmethod
