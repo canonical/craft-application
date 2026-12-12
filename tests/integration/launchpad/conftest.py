@@ -1,9 +1,11 @@
 """Configuration items for integration tests."""
 
+import http
 import shutil
 
 import launchpadlib.launchpad
 import launchpadlib.uris
+import lazr.restfulclient.errors
 import platformdirs
 import pytest
 from craft_application.launchpad import Launchpad
@@ -21,12 +23,17 @@ def cache_dir():
 @pytest.fixture(scope="session")
 def anonymous_lplib(cache_dir):
     """An anonymous Launchpadlib client."""
-    return launchpadlib.launchpad.Launchpad.login_anonymously(
-        consumer_name="integration tests for https://github.com/lengau/launchpad-client",
-        service_root="production",
-        launchpadlib_dir=cache_dir,
-        version="devel",
-    )
+    try:
+        return launchpadlib.launchpad.Launchpad.login_anonymously(
+            consumer_name="integration tests for https://github.com/lengau/launchpad-client",
+            service_root="production",
+            launchpadlib_dir=cache_dir,
+            version="devel",
+        )
+    except lazr.restfulclient.errors.HTTPError as exc:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
+            pytest.skip(f"Launchpad returned {exc.response.status}")
+        raise
 
 
 @pytest.fixture(scope="session")
