@@ -16,7 +16,14 @@ concurrency:
 
 jobs:
   snap-build:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -28,7 +35,7 @@ jobs:
       - name: Upload snap artifact
         uses: actions/upload-artifact@v7
         with:
-          name: snap
+          name: snap-${{ matrix.arch }}
           path: ${{ steps.snap.outputs.snap }}
 
   snap-tests:
@@ -37,8 +44,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        spread:
-          - "openstack:"
+        include:
+          - arch: amd64
+            spread: "openstack:"
+          - arch: arm64
+            spread: "openstack-arm:"
 
     steps:
       - name: Cleanup job workspace
@@ -55,7 +65,7 @@ jobs:
       - name: Download snap artifact
         uses: actions/download-artifact@v8
         with:
-          name: snap
+          name: snap-${{ matrix.arch }}
           path: tests/spread/
 
       - name: Run spread
@@ -78,14 +88,13 @@ jobs:
               echo "skip=true" >> "$GITHUB_OUTPUT"
             fi
           fi
-
       - name: Run Ubuntu Pro spread tests
         if: steps.pro-token.outputs.skip != 'true'
         uses: canonical/starflow/run-spread@main
         env:
           UBUNTU_PRO_TOKEN: ${{ secrets.UBUNTU_PRO_TOKEN }}
         with:
-          args: openstack:tests/spread/pro/
+          args: ${{ matrix.spread }}tests/spread/pro/
           junit-name: pro
 
       - name: Discard spread workers
