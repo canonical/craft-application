@@ -33,6 +33,8 @@ Bug fixes
   now reported instead of a misleading "Could not find repository" error.
 - ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
   a ``docs_url``.
+- Validation errors no longer print an input value longer than 250 characters, such as
+  a whole project file, in the message. It is added to the error details instead.
 
 Documentation
 =============
