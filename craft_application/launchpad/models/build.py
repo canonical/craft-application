@@ -93,7 +93,6 @@ class Build(LaunchpadObject):
     self_link: str
     web_link: str
     resource_type_link: str
-    build_log_url: str
     architecture: util.Architecture
     distribution: distro.Distribution
     distro_series: distro.DistroSeries
@@ -107,6 +106,15 @@ class Build(LaunchpadObject):
     def get(cls) -> Self:
         """Do not try to get builds without a recipe."""
         raise NotImplementedError("Use a recipe's `get_builds` method instead.")
+
+    @property
+    def build_log_url(self) -> str | None:
+        """The URL of the build log, or None if there isn't one.
+
+        Builds cancelled before they start have no log. This is read directly
+        because the generic attribute wrapper would convert None to "None".
+        """
+        return self._obj.build_log_url
 
     def get_state(self) -> BuildState:
         """Get the current state of this build."""
