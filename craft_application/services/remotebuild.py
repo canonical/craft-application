@@ -30,6 +30,7 @@ from urllib import parse
 
 import craft_cli
 import launchpadlib.errors
+import lazr.restfulclient.errors
 import platformdirs
 
 from craft_application import errors, launchpad
@@ -400,14 +401,21 @@ class RemoteBuildService(base.AppService):
                 "amd64" if arch == "all" else arch for arch in kwargs["architectures"]
             ]
 
-        return self.RecipeClass.new(
-            self.lp,
-            name,
-            self.lp.username,
-            git_ref=git_ref,
-            project=self._lp_project,
-            **kwargs,
-        )
+        try:
+            return self.RecipeClass.new(
+                self.lp,
+                name,
+                self.lp.username,
+                git_ref=git_ref,
+                project=self._lp_project,
+                **kwargs,
+            )
+        except lazr.restfulclient.errors.BadRequest as exc:
+            # Launchpad explains why it refused the recipe in the response body.
+            raise errors.RemoteBuildError(
+                f"Launchpad could not create the recipe {name!r}.",
+                details=exc.content.decode(errors="replace").strip() or None,
+            ) from exc
 
     def _get_recipe(self) -> launchpad.models.Recipe:
         """Get a build for this application by its build ID.
