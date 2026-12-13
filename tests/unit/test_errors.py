@@ -15,6 +15,7 @@
 # with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Tests for error classes."""
 
+import shutil
 import textwrap
 
 import craft_parts
@@ -107,6 +108,57 @@ def test_parts_lifecycle_error_from_parts_error(err):
                 "/file: not found",
                 details="FileNotFoundError: filename: '/file', filename2: '/another'",
             ),
+        ),
+        pytest.param(
+            shutil.Error("Destination path 'qux/a' already exists"),
+            PartsLifecycleError(
+                "Destination path 'qux/a' already exists", details="Error"
+            ),
+            id="shutil-single-message",
+        ),
+        pytest.param(
+            shutil.Error(
+                [
+                    ("/src/a", "/dst/a", "permission denied"),
+                    ("/src/b", "/dst/b", "disk full"),
+                ]
+            ),
+            PartsLifecycleError(
+                "[('/src/a', '/dst/a', 'permission denied'), "
+                "('/src/b', '/dst/b', 'disk full')]",
+                details="Error",
+            ),
+            id="shutil-aggregated",
+        ),
+        pytest.param(
+            OSError("boom"),
+            PartsLifecycleError("boom", details="OSError"),
+            id="os-error-message-only",
+        ),
+        pytest.param(
+            shutil.SameFileError("same file"),
+            PartsLifecycleError("same file", details="SameFileError"),
+            id="shutil-same-file",
+        ),
+        pytest.param(
+            shutil.SpecialFileError("named pipe"),
+            PartsLifecycleError("named pipe", details="SpecialFileError"),
+            id="shutil-special-file",
+        ),
+        pytest.param(
+            shutil.ReadError("invalid archive"),
+            PartsLifecycleError("invalid archive", details="ReadError"),
+            id="shutil-read-error",
+        ),
+        pytest.param(
+            shutil.ExecError("command failed"),
+            PartsLifecycleError("command failed", details="ExecError"),
+            id="shutil-exec-error",
+        ),
+        pytest.param(
+            OSError(0, ""),
+            PartsLifecycleError("", details="OSError"),
+            id="os-error-empty-strerror",
         ),
     ],
 )

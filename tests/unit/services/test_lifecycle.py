@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest import mock
@@ -655,6 +656,52 @@ def test_run_failure(
 
     with pytest.raises(exc_class, match=message_regex):
         fake_parts_lifecycle.run("pull")
+
+
+@pytest.mark.parametrize(
+    ("err", "expected_message"),
+    [
+        pytest.param(
+            shutil.Error("Destination path 'qux/a' already exists"),
+            "Destination path 'qux/a' already exists",
+            id="shutil-single-message",
+        ),
+        pytest.param(
+            shutil.Error(
+                [
+                    ("/src/a", "/dst/a", "permission denied"),
+                    ("/src/b", "/dst/b", "disk full"),
+                ]
+            ),
+            "[('/src/a', '/dst/a', 'permission denied'), "
+            "('/src/b', '/dst/b', 'disk full')]",
+            id="shutil-aggregated",
+        ),
+    ],
+)
+def test_run_shutil_error(
+    fake_parts_lifecycle,
+    fake_services,
+    fake_platform,
+    fake_host_architecture,
+    err,
+    expected_message,
+):
+    fake_services.get("build_plan").set_platforms(fake_platform)
+    skip_if_build_plan_empty(fake_services.get("build_plan"))
+    lcm = fake_parts_lifecycle._lcm
+    action = Action("my-part", Step.BUILD)
+    lcm.plan.return_value = [action]
+    executor = lcm.action_executor.return_value.__enter__.return_value
+    executor.execute.side_effect = err
+
+    with pytest.raises(PartsLifecycleError) as exc_info:
+        fake_parts_lifecycle.run("build")
+
+    assert str(exc_info.value) == expected_message
+    assert exc_info.value.details == "Error"
+    assert exc_info.value.__cause__ is err
+    executor.execute.assert_called_once_with(action, stdout=mock.ANY, stderr=mock.ANY)
 
 
 @pytest.mark.parametrize(

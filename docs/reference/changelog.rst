@@ -1,5 +1,8 @@
 :tocdepth: 2
 
+.. meta::
+    :description: Release history and notable changes in Craft Application.
+
 *********
 Changelog
 *********
@@ -33,6 +36,9 @@ Bug fixes
   now reported instead of a misleading "Could not find repository" error.
 - ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
   a ``docs_url``.
+- Filesystem errors during parts processing now report their original messages
+  instead of ``None``
+  (`#939 <https://github.com/canonical/craft-application/issues/939>`_).
 
 Documentation
 =============
