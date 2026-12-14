@@ -29,6 +29,7 @@ from collections.abc import Iterable
 import craft_platforms
 import distro
 import pydantic
+import yaml
 from craft_cli import CraftError, emit
 
 from craft_application import models, util
@@ -617,10 +618,28 @@ class TestingService(base.AppService):
                 )
 
             backend.type = "openstack"
-            backend.endpoint = auth_url
-            backend.account = "user"  # user name placeholder
-            backend.key = "password"  # password placeholder
-            backend.location = f"{project}/{region}"
+            # Spread's openstack backend takes the contents of a clouds.yaml
+            # as its key. In this mode, 'account', 'location' and
+            # 'endpoint' must not be set: the credentials, auth URL, region and
+            # project come from the file.
+            # Credentials are v3 application credentials.
+            clouds_yaml = {
+                "clouds": {
+                    "openstack": {
+                        "auth": {
+                            "auth_url": auth_url,
+                            "application_credential_id": "user",  # placeholder
+                            "application_credential_secret": "password",  # placeholder
+                            "project_name": project,
+                        },
+                        "region_name": region,
+                        "identity_api_version": 3,
+                        "auth_type": "v3applicationcredential",
+                        "interface": "public",
+                    }
+                }
+            }
+            backend.key = yaml.safe_dump(clouds_yaml, sort_keys=False).strip()
             backend.plan = flavor
             backend.halt_timeout = "6h"
         else:
