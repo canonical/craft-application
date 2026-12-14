@@ -632,3 +632,7 @@ class CommitWorkflowTimeoutError(CraftError):
 
 class ExtensionError(CraftError):
     """Errors related to extensions."""
+
+
+class UserAlreadyLoggedInError(CraftError):
+    """Error raised if user is already logged in."""
