@@ -17,10 +17,9 @@
 
 from __future__ import annotations
 
-import copy
 from typing import TYPE_CHECKING, Any
 
-from craft_application.extensions import Extension, merge_snippet
+from craft_application.extensions import Extension, merge_snippet_into
 from typing_extensions import override
 
 if TYPE_CHECKING:
@@ -33,10 +32,17 @@ class WitchcraftExtension(Extension):
     In addition to the standard snippets, Witchcraft extensions can provide a
     snippet that is merged into every component in the project. This shows how
     an app adds its own snippet section, like Snapcraft's app snippet.
+
+    The ``components`` key is specific to Witchcraft; it isn't part of the shared
+    project model.
     """
 
     def get_component_snippet(self, *, component_name: str) -> dict[str, Any]:
-        """Return the snippet to merge into an existing component."""
+        """Return the snippet to merge into an existing component.
+
+        :param component_name: The name of the component.
+        :returns: The keys and values to merge into the component.
+        """
         del component_name
         return {}
 
@@ -51,14 +57,8 @@ class WitchcraftExtension(Extension):
             if not isinstance(component, dict):
                 continue
             snippet = self.get_component_snippet(component_name=component_name)
-            if not snippet:
-                continue
-            # Merge into a copy, as components can share a mapping through a
-            # YAML alias.
-            component_copy = copy.deepcopy(component)
-            for key, value in snippet.items():
-                component_copy[key] = merge_snippet(component_copy.get(key), value)
-            components[component_name] = component_copy
+            if snippet:
+                merge_snippet_into(components, component_name, snippet)
 
 
 class PotionExtension(WitchcraftExtension):

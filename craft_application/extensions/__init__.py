@@ -17,8 +17,8 @@
 
 from craft_application.extensions.extension import (
     Extension,
-    get_project_base,
     merge_snippet,
+    merge_snippet_into,
 )
 
-__all__ = ["Extension", "get_project_base", "merge_snippet"]
+__all__ = ["Extension", "merge_snippet", "merge_snippet_into"]

@@ -51,14 +51,16 @@ class ExtensionService(base.AppService):
         :param extension_class: Either an extension class or the name of one.
         :param module: If ``extension_class`` is a string, the module to import
             the class from when it is first needed.
+        :raises ValueError: If ``module`` is missing for a class given by name, or
+            set for a class given by value.
         """
         if isinstance(extension_class, str):
             if module is None:
-                raise KeyError("Must set module if extension_class is set by name.")
+                raise ValueError("Must set module if extension_class is set by name.")
             cls._extension_classes[name] = (module, extension_class)
         else:
             if module is not None:
-                raise KeyError(
+                raise ValueError(
                     "Must not set module if extension_class is passed by value."
                 )
             cls._extension_classes[name] = extension_class
@@ -189,7 +191,7 @@ class ExtensionService(base.AppService):
         base_name = extension.yaml_data.get("base")
         if not extension.is_experimental(base_name):
             return
-        if not self._services.get("config").get("enable_experimental_extensions"):
+        if not self._experimental_extensions_enabled():
             raise errors.ExtensionError(
                 f"Extension {extension.extension_name!r} is experimental.",
                 resolution=(
@@ -201,3 +203,15 @@ class ExtensionService(base.AppService):
             f"*EXPERIMENTAL* extension {extension.extension_name!r} enabled",
             permanent=True,
         )
+
+    def _experimental_extensions_enabled(self) -> bool:
+        """Check whether experimental extensions are enabled.
+
+        :returns: The ``enable_experimental_extensions`` configuration option, or
+            False if the application has no config service.
+        """
+        try:
+            config = self._services.get("config")
+        except AttributeError:  # The service factory raises this for unknown services.
+            return False
+        return bool(config.get("enable_experimental_extensions"))

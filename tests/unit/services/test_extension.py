@@ -57,12 +57,12 @@ def test_service_factory(fake_services):
 
 
 def test_register_by_name_requires_module():
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match="Must set module"):
         services.ExtensionService.register("x", "PotionExtension")
 
 
 def test_register_by_class_forbids_module():
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match="Must not set module"):
         services.ExtensionService.register("x", _MinimalExtension, module="m")
 
 
@@ -271,6 +271,21 @@ def test_experimental_disabled(extension_service, mocker):
 
     assert exc.value.resolution is not None
     assert "TESTCRAFT_ENABLE_EXPERIMENTAL_EXTENSIONS" in exc.value.resolution
+
+
+def test_experimental_without_config_service(extension_service, mocker):
+    """An app without a config service can't enable experimental extensions."""
+    services.ExtensionService.register("experimental", _Experimental)
+    mocker.patch.object(
+        extension_service._services, "get", side_effect=AttributeError("config")
+    )
+
+    with pytest.raises(errors.ExtensionError, match="is experimental"):
+        extension_service.apply_extensions(
+            {"extensions": ["experimental"], "base": "ubuntu@24.04"},
+            project_root=pathlib.Path(),
+            platform=None,
+        )
 
 
 def test_experimental_uses_base_not_build_base(extension_service, mocker):

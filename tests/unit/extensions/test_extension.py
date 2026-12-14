@@ -19,11 +19,7 @@ import pathlib
 
 import pytest
 from craft_application import errors
-from craft_application.extensions import (
-    Extension,
-    get_project_base,
-    merge_snippet,
-)
+from craft_application.extensions import Extension, merge_snippet, merge_snippet_into
 
 
 class _Ext(Extension):
@@ -53,18 +49,6 @@ def _make(yaml_data, platform=None, cls: type[Extension] = _Ext) -> Extension:
         app_name="testcraft",
         platform=platform,
     )
-
-
-@pytest.mark.parametrize(
-    ("yaml_data", "expected"),
-    [
-        ({}, None),
-        ({"base": "ubuntu@24.04"}, "ubuntu@24.04"),
-        ({"base": "bare", "build-base": "ubuntu@24.04"}, "ubuntu@24.04"),
-    ],
-)
-def test_get_project_base(yaml_data, expected):
-    assert get_project_base(yaml_data) == expected
 
 
 @pytest.mark.parametrize("platform", [None, "amd64"])
@@ -156,6 +140,19 @@ def test_apply_keeps_user_part():
     _make(data).apply(data)
 
     assert data["parts"]["ext.part"]["plugin"] == "dump"
+
+
+def test_merge_snippet_into():
+    shared = {"plugin": "nil", "after": ["a"]}
+    mapping = {"one": shared, "two": shared}
+
+    merge_snippet_into(mapping, "one", {"after": ["b"], "source": "."})
+
+    assert mapping == {
+        "one": {"plugin": "nil", "after": ["b", "a"], "source": "."},
+        "two": {"plugin": "nil", "after": ["a"]},
+    }
+    assert shared == {"plugin": "nil", "after": ["a"]}
 
 
 def test_apply_shared_part_mapping():

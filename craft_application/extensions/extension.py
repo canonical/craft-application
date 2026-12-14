@@ -19,25 +19,13 @@ from __future__ import annotations
 
 import abc
 import copy
-from typing import TYPE_CHECKING, Any, cast, final
+from typing import TYPE_CHECKING, Any, final
 
 from craft_application import errors
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
-
-
-def get_project_base(yaml_data: dict[str, Any]) -> str | None:
-    """Get the effective base of a raw project.
-
-    ``build-base`` takes precedence over ``base``, as it is the base the build
-    happens on.
-
-    :param yaml_data: The raw project data.
-    :returns: The base, or None if the project doesn't declare one.
-    """
-    return cast("str | None", yaml_data.get("build-base") or yaml_data.get("base"))
 
 
 def merge_snippet(existing: Any, snippet: Any) -> Any:  # noqa: ANN401
@@ -69,13 +57,35 @@ def merge_snippet(existing: Any, snippet: Any) -> Any:  # noqa: ANN401
     return existing
 
 
+def merge_snippet_into(
+    mapping: dict[str, Any], name: str, snippet: dict[str, Any]
+) -> None:
+    """Merge an extension snippet into one entry of a mapping, in place.
+
+    The entry is copied before merging, as several entries can share one mapping
+    through a YAML alias, and a snippet meant for one must not change the others.
+
+    :param mapping: The mapping containing the entry, such as the project's parts.
+    :param name: The name of the entry to merge into.
+    :param snippet: The keys and values provided by the extension.
+    """
+    entry = copy.deepcopy(mapping[name])
+    for key, value in snippet.items():
+        entry[key] = merge_snippet(entry.get(key), value)
+    mapping[name] = entry
+
+
 class Extension(abc.ABC):
     """Base class from which all extensions inherit.
 
     Extensions can add snippets to the project root, modify existing parts and
     add new parts. Applications that need other kinds of snippets, such as
     Snapcraft's app snippet, can subclass this class, add a ``get_*_snippet()``
-    method and override :meth:`apply` to merge it with :func:`merge_snippet`.
+    method and override :meth:`apply` to merge it with :func:`merge_snippet_into`.
+
+    Supported bases and experimental status are both checked against the
+    project's ``base``, never its ``build-base``, so an extension that supports
+    ``bare`` accepts a ``bare`` project.
 
     :ivar project_root: The directory containing the project file.
     :ivar yaml_data: A copy of the raw project as it was before this extension.
@@ -178,6 +188,8 @@ class Extension(abc.ABC):
         """
         base = self.yaml_data.get("base")
         supported_bases = self.get_supported_bases()
+        # An empty list of supported bases means the extension supports all bases,
+        # and a project without a base has nothing to check.
         if base and supported_bases and base not in supported_bases:
             raise errors.ExtensionError(
                 f"Extension {self.extension_name!r} does not support base {base!r}.",
@@ -223,13 +235,8 @@ class Extension(abc.ABC):
             snippet = self.get_part_snippet(
                 part_name=part_name, plugin_name=part.get("plugin")
             )
-            if not snippet:
-                continue
-            # Merge into a copy, as parts can share a mapping through a YAML alias.
-            part_copy = copy.deepcopy(part)
-            for key, value in snippet.items():
-                part_copy[key] = merge_snippet(part_copy.get(key), value)
-            parts[part_name] = part_copy
+            if snippet:
+                merge_snippet_into(parts, part_name, snippet)
 
         for part_name, part in self.get_parts_snippet().items():
             parts.setdefault(part_name, copy.deepcopy(part))

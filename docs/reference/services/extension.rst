@@ -40,7 +40,7 @@ the ``<APP>_ENABLE_EXPERIMENTAL_EXTENSIONS`` environment variable.
 
 Apps can add their own snippet sections by subclassing
 :py:class:`~craft_application.extensions.Extension`, adding a method for the new
-snippet and overriding ``apply()``.
+snippet and overriding ``apply()`` to merge it with ``merge_snippet_into()``.
 
 API documentation
 -----------------
@@ -55,4 +55,4 @@ API documentation
 
 .. autofunction:: craft_application.extensions.merge_snippet
 
-.. autofunction:: craft_application.extensions.get_project_base
+.. autofunction:: craft_application.extensions.merge_snippet_into
