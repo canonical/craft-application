@@ -24,6 +24,8 @@ from craft_application.extensions import Extension
 
 
 class _MinimalExtension(Extension):
+    extension_name = "testcraft-extension"
+
     @staticmethod
     def get_supported_bases():
         return ()
@@ -34,6 +36,8 @@ class _MinimalExtension(Extension):
 
 
 class _Experimental(_MinimalExtension):
+    extension_name = "experimental"
+
     @staticmethod
     def is_experimental(base):
         return True
@@ -44,6 +48,14 @@ class _Recorder(_MinimalExtension):
 
     def apply(self, yaml_data):
         yaml_data.setdefault("applied", []).append(self.extension_name)
+
+
+class _RecorderA(_Recorder):
+    extension_name = "a"
+
+
+class _RecorderB(_Recorder):
+    extension_name = "b"
 
 
 def _apply(service, yaml_data, **kwargs):
@@ -75,14 +87,28 @@ def test_register_by_class_forbids_module():
 
 def test_lazy_registration(extension_service):
     services.ExtensionService.register(
-        "lazy", "PotionExtension", module="witchcraft.extensions"
+        "potion", "PotionExtension", module="witchcraft.extensions"
     )
     witchcraft_extensions = importlib.import_module("witchcraft.extensions")
 
     assert (
-        extension_service.get_extension_class("lazy")
+        extension_service.get_extension_class("potion")
         is witchcraft_extensions.PotionExtension
     )
+
+
+@pytest.mark.parametrize("lazy", [False, True])
+def test_name_mismatch(extension_service, lazy):
+    """The registered name must match the class's ``extension_name``."""
+    if lazy:
+        services.ExtensionService.register(
+            "other", "PotionExtension", module="witchcraft.extensions"
+        )
+    else:
+        services.ExtensionService.register("other", _MinimalExtension)
+
+    with pytest.raises(ValueError, match="registered as 'other'"):
+        extension_service.get_extension_class("other")
 
 
 def test_unregister(extension_service):
@@ -92,12 +118,9 @@ def test_unregister(extension_service):
 
 
 def test_get_extension_names(extension_service):
-    services.ExtensionService.register("a-extension", _MinimalExtension)
+    services.ExtensionService.register("a", _RecorderA)
 
-    assert extension_service.get_extension_names() == [
-        "a-extension",
-        "testcraft-extension",
-    ]
+    assert extension_service.get_extension_names() == ["a", "testcraft-extension"]
 
 
 def test_unknown_extension(extension_service):
@@ -141,8 +164,8 @@ def test_apply_no_extensions(extension_service, data):
 
 def test_apply_declaration_order(extension_service):
     """By default, extensions are applied in the order they're declared in."""
-    services.ExtensionService.register("b", _Recorder)
-    services.ExtensionService.register("a", _Recorder)
+    services.ExtensionService.register("b", _RecorderB)
+    services.ExtensionService.register("a", _RecorderA)
     data = {"extensions": ["b", "a"]}
 
     _apply(extension_service, data, project_root=pathlib.Path(), platform=None)
@@ -159,8 +182,8 @@ def test_get_declared_extensions(extension_service):
 
 def test_apply_given_order(extension_service):
     """Extensions are applied in exactly the order the app passes in."""
-    services.ExtensionService.register("b", _Recorder)
-    services.ExtensionService.register("a", _Recorder)
+    services.ExtensionService.register("b", _RecorderB)
+    services.ExtensionService.register("a", _RecorderA)
     data = {"extensions": ["a"]}
 
     extension_service.apply_extensions(
@@ -172,8 +195,8 @@ def test_apply_given_order(extension_service):
 
 
 def test_apply_duplicates_once(extension_service):
-    services.ExtensionService.register("a", _Recorder)
-    services.ExtensionService.register("b", _Recorder)
+    services.ExtensionService.register("a", _RecorderA)
+    services.ExtensionService.register("b", _RecorderB)
     data = {"extensions": ["b", "a", "b"]}
 
     _apply(extension_service, data, project_root=pathlib.Path(), platform=None)
@@ -196,7 +219,6 @@ def test_apply_passes_context(extension_service, mocker):
         mocker.ANY,
         project_root=pathlib.Path("/root"),
         yaml_data={"name": "x"},
-        extension_name="testcraft-extension",
         app_name="testcraft",
         platform="my-platform",
     )
@@ -204,6 +226,8 @@ def test_apply_passes_context(extension_service, mocker):
 
 class _AppSnippetExtension(_MinimalExtension):
     """An extension that checks which apps declared it, like Snapcraft's."""
+
+    extension_name = "desktop"
 
     def apply(self, yaml_data):
         super().apply(yaml_data)

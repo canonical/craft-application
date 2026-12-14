@@ -48,7 +48,9 @@ class ExtensionService(base.AppService):
     ) -> None:
         """Register an extension.
 
-        :param name: The name of the extension, as used in a project file.
+        :param name: The name of the extension, as used in a project file. This
+            must match the class's ``extension_name``. It's needed here so lazily
+            registered extensions can be listed without importing them.
         :param extension_class: Either an extension class or the name of one.
         :param module: If ``extension_class`` is a string, the module to import
             the class from when it is first needed.
@@ -95,6 +97,8 @@ class ExtensionService(base.AppService):
         :param name: The name of the extension.
         :returns: The extension class.
         :raises ExtensionError: If no extension has this name.
+        :raises ValueError: If the class's ``extension_name`` doesn't match the
+            name it was registered with.
         """
         if name not in cls._extension_classes:
             available = ", ".join(repr(n) for n in cls.get_extension_names())
@@ -108,7 +112,15 @@ class ExtensionService(base.AppService):
         if isinstance(entry, tuple):
             module_name, class_name = entry
             module = importlib.import_module(module_name)
-            return cast("type[Extension]", getattr(module, class_name))
+            entry = cast("type[Extension]", getattr(module, class_name))
+        # The class's name is used for its part names, so a mismatch is a bug in
+        # the application rather than in the project.
+        extension_name = getattr(entry, "extension_name", None)
+        if extension_name != name:
+            raise ValueError(
+                f"Extension class {entry.__name__} has extension_name "
+                f"{extension_name!r} but is registered as {name!r}."
+            )
         return entry
 
     def get_declared_extensions(self, yaml_data: dict[str, Any]) -> list[str]:
@@ -173,7 +185,6 @@ class ExtensionService(base.AppService):
             extension = self.get_extension_class(name)(
                 project_root=project_root,
                 yaml_data=copy.deepcopy(yaml_data),
-                extension_name=name,
                 app_name=self._app.name,
                 platform=platform,
             )

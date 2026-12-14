@@ -23,6 +23,8 @@ from craft_application.extensions import Extension, merge_snippet, merge_snippet
 
 
 class _Ext(Extension):
+    extension_name = "ext"
+
     @staticmethod
     def get_supported_bases():
         return ("ubuntu@24.04", "ubuntu@26.04")
@@ -45,7 +47,6 @@ def _make(yaml_data, platform=None, cls: type[Extension] = _Ext) -> Extension:
     return cls(
         project_root=pathlib.Path(),
         yaml_data=yaml_data,
-        extension_name="ext",
         app_name="testcraft",
         platform=platform,
     )
@@ -173,6 +174,8 @@ def test_apply_shared_part_mapping():
 
 class _Minimal(Extension):
     """The bare minimum extension: it implements only the required methods."""
+
+    extension_name = "minimal"
 
     @staticmethod
     def get_supported_bases():

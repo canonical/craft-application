@@ -9,7 +9,8 @@ Extension service
 The extension service registers project extensions and applies them to a
 project's raw data.
 
-Apps register extensions with ``ExtensionService.register()``. To apply them,
+Each extension class sets its name in ``extension_name``, and apps register it
+under that name with ``ExtensionService.register()``. To apply extensions,
 apps get the ordered list of declared extensions from
 ``ExtensionService.get_declared_extensions()`` and pass it to
 ``ExtensionService.apply_extensions()``, from their

@@ -64,6 +64,8 @@ class WitchcraftExtension(Extension):
 class PotionExtension(WitchcraftExtension):
     """Extension for brewing potions, using every kind of snippet."""
 
+    extension_name = "potion"
+
     @staticmethod
     @override
     def get_supported_bases() -> Sequence[str]:

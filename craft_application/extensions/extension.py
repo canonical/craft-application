@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import abc
 import copy
-from typing import TYPE_CHECKING, Any, final
+from typing import TYPE_CHECKING, Any, ClassVar, final
 
 import craft_platforms
 
@@ -90,10 +90,15 @@ class Extension(abc.ABC):
 
     :ivar project_root: The directory containing the project file.
     :ivar yaml_data: A copy of the raw project as it was before this extension.
-    :ivar extension_name: The name the extension was registered with.
     :ivar app_name: The name of the application.
     :ivar platform: The name of the platform being processed, or None if no
         platform was selected.
+    """
+
+    extension_name: ClassVar[str]
+    """The name of the extension, as used in a project file.
+
+    Every extension class must set this, and register itself under the same name.
     """
 
     def __init__(
@@ -101,13 +106,11 @@ class Extension(abc.ABC):
         *,
         project_root: Path,
         yaml_data: dict[str, Any],
-        extension_name: str,
         app_name: str,
         platform: str | None = None,
     ) -> None:
         self.project_root = project_root
         self.yaml_data = yaml_data
-        self.extension_name = extension_name
         self.app_name = app_name
         self.platform = platform
 
