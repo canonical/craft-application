@@ -628,3 +628,7 @@ class StoreRemoteUnavailableError(CraftError):
 
 class CommitWorkflowTimeoutError(CraftError):
     """Error raised if commit-workflow times out."""
+
+
+class UserAlreadyLoggedInError(CraftError):
+    """Error raised if user is already logged in."""

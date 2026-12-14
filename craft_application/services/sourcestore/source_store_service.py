@@ -151,6 +151,11 @@ class SourceStoreService(base.AppService):
             plane=self._plane,
         )
 
+    @property
+    def namespace(self) -> str:
+        """The store namespace derived from the application name."""
+        return self._namespace
+
     def register_name(
         self,
         *,
