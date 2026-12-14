@@ -561,6 +561,22 @@ class ProviderService(base.AppService):
         """
         if not command:
             command = [self._app.name, *sys.argv[1:]]
+
+        # benching in the provider
+        pyspy_out = os.getenv("SNAPCRAFT_BENCH_PYSPY")
+        if pyspy_out:
+            command = [
+                "/tmp/py-spy",
+                "record",
+                "-o",
+                pyspy_out,
+                "--format",
+                "flamegraph",
+                "--subprocesses",
+                "--",
+                *command,
+            ]
+
         env = {
             "CRAFT_PLATFORM": build_info.platform,
             "CRAFT_VERBOSITY_LEVEL": emit.get_mode().name,
@@ -593,6 +609,18 @@ class ProviderService(base.AppService):
             self.configure_instance_with_pro(instance)
             emit.debug(f"Running in instance: {command}")
             self._services.get("proxy").finalize_instance_configuration(instance)
+
+            # benching in the provider
+            if pyspy_out:
+                instance.push_file_io(
+                    destination=pathlib.Path("/tmp/py-spy"),
+                    content=io.BytesIO(
+                        pathlib.Path(
+                            os.environ["SNAPCRAFT_BENCH_PYSPY_BIN"]
+                        ).read_bytes()
+                    ),
+                    file_mode="755",
+                )
             try:
                 with emit.pause():
                     instance.execute_run(
