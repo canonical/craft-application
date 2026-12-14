@@ -10,26 +10,43 @@ The extension service registers project extensions and applies them to a
 project's raw data.
 
 Apps register extensions with ``ExtensionService.register()``. To apply them,
-apps call ``ExtensionService.apply_extensions()`` from their
-``ProjectService._app_preprocess_project()`` override. Extensions are applied in
-the order they're declared in, each extension is applied once even if declared
-more than once, and the declarations are removed from the project. The
-platform passed to each extension is ``None`` when no platform was selected.
+apps get the ordered list of declared extensions from
+``ExtensionService.get_declared_extensions()`` and pass it to
+``ExtensionService.apply_extensions()``, from their
+``ProjectService._app_preprocess_project()`` override:
+
+.. code-block:: python
+
+    extension_service = self._services.get("extension")
+    extension_service.apply_extensions(
+        project,
+        extension_service.get_declared_extensions(project),
+        project_root=self.resolve_project_file_path().parent,
+        platform=platform,
+    )
+
+Extensions are applied in the order they're declared in, and each extension is
+applied once even if declared more than once. Every extension can change the
+whole project. The platform passed to each extension is ``None`` when no
+platform was selected.
 
 By default, extensions are declared in the project's top-level ``extensions``
-key. Apps override ``ExtensionService._get_declared_extensions()`` to change
-where extensions are declared or the order they're applied in. For example,
-Rockcraft can sort the names to apply extensions alphabetically, and Snapcraft
-can return the names declared in each app's ``apps.<app>.extensions``. Such
-apps' extensions check which parts of the project declared them.
+key, which ``get_declared_extensions()`` removes from the project. Apps that
+declare extensions elsewhere override ``get_declared_extensions()`` to flatten
+their declarations into one ordered list. For example, Snapcraft can return the
+names declared in each app's ``apps.<app>.extensions``, in the order they first
+appear, and its extensions can check which apps declared them.
 
 Parts added by an extension are named ``<extension>.<part>``, as ``/`` isn't
 allowed in part names on newer bases. Apps that need another separator override
 ``Extension._part_name_separator``.
 
-An extension's supported bases and experimental status are checked against the
-project's ``base``, not its ``build-base``, so an extension that supports
-``bare`` can be used in a ``bare`` project.
+An extension's supported bases and experimental status are checked against
+``Extension.project_base``. This is the project's ``base``, not its
+``build-base``, so an extension that supports ``bare`` can be used in a ``bare``
+project. If the project has no ``base``, it's the base of the platform being
+processed, such as ``ubuntu@26.04`` for a platform that builds for
+``ubuntu@26.04:amd64``. If there's no base at all, these checks are skipped.
 
 Apps that use extensions should declare the ``extensions`` key in their own
 project model.
@@ -47,7 +64,6 @@ API documentation
 
 .. autoclass:: craft_application.services.ExtensionService
     :members:
-    :private-members: _get_declared_extensions
 
 .. autoclass:: craft_application.extensions.Extension
     :members:

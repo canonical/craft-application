@@ -46,6 +46,13 @@ class _Recorder(_MinimalExtension):
         yaml_data.setdefault("applied", []).append(self.extension_name)
 
 
+def _apply(service, yaml_data, **kwargs):
+    """Apply the declared extensions, as an app's project service does."""
+    service.apply_extensions(
+        yaml_data, service.get_declared_extensions(yaml_data), **kwargs
+    )
+
+
 @pytest.fixture
 def extension_service(app_metadata, fake_services) -> services.ExtensionService:
     services.ExtensionService.register("testcraft-extension", _MinimalExtension)
@@ -113,9 +120,7 @@ def test_unknown_extension_none_registered(extension_service):
 def test_apply_extensions(extension_service, platform):
     data = {"extensions": ["testcraft-extension"], "parts": {}}
 
-    extension_service.apply_extensions(
-        data, project_root=pathlib.Path(), platform=platform
-    )
+    _apply(extension_service, data, project_root=pathlib.Path(), platform=platform)
 
     assert data == {"parts": {}}
 
@@ -129,7 +134,7 @@ def test_apply_extensions(extension_service, platform):
     ],
 )
 def test_apply_no_extensions(extension_service, data):
-    extension_service.apply_extensions(data, project_root=pathlib.Path(), platform=None)
+    _apply(extension_service, data, project_root=pathlib.Path(), platform=None)
 
     assert data == {"name": "x"}
 
@@ -140,28 +145,30 @@ def test_apply_declaration_order(extension_service):
     services.ExtensionService.register("a", _Recorder)
     data = {"extensions": ["b", "a"]}
 
-    extension_service.apply_extensions(data, project_root=pathlib.Path(), platform=None)
+    _apply(extension_service, data, project_root=pathlib.Path(), platform=None)
 
     assert data == {"applied": ["b", "a"]}
 
 
-class _SortedExtensionService(services.ExtensionService):
-    """Applies extensions alphabetically, like Rockcraft."""
+def test_get_declared_extensions(extension_service):
+    data = {"name": "x", "extensions": ["b", "a", "b"]}
 
-    def _get_declared_extensions(self, yaml_data):
-        return sorted(super()._get_declared_extensions(yaml_data))
+    assert extension_service.get_declared_extensions(data) == ["b", "a", "b"]
+    assert data == {"name": "x"}
 
 
-def test_apply_overridden_order(app_metadata, fake_services):
+def test_apply_given_order(extension_service):
+    """Extensions are applied in exactly the order the app passes in."""
     services.ExtensionService.register("b", _Recorder)
     services.ExtensionService.register("a", _Recorder)
-    data = {"extensions": ["b", "a"]}
+    data = {"extensions": ["a"]}
 
-    _SortedExtensionService(app_metadata, fake_services).apply_extensions(
-        data, project_root=pathlib.Path(), platform=None
+    extension_service.apply_extensions(
+        data, ["b", "a"], project_root=pathlib.Path(), platform=None
     )
 
-    assert data == {"applied": ["a", "b"]}
+    # The service doesn't read the project's declarations itself.
+    assert data == {"extensions": ["a"], "applied": ["b", "a"]}
 
 
 def test_apply_duplicates_once(extension_service):
@@ -169,7 +176,7 @@ def test_apply_duplicates_once(extension_service):
     services.ExtensionService.register("b", _Recorder)
     data = {"extensions": ["b", "a", "b"]}
 
-    extension_service.apply_extensions(data, project_root=pathlib.Path(), platform=None)
+    _apply(extension_service, data, project_root=pathlib.Path(), platform=None)
 
     assert data == {"applied": ["b", "a"]}
 
@@ -178,8 +185,11 @@ def test_apply_passes_context(extension_service, mocker):
     spy = mocker.spy(_MinimalExtension, "__init__")
     data = {"name": "x", "extensions": ["testcraft-extension"]}
 
-    extension_service.apply_extensions(
-        data, project_root=pathlib.Path("/root"), platform="my-platform"
+    _apply(
+        extension_service,
+        data,
+        project_root=pathlib.Path("/root"),
+        platform="my-platform",
     )
 
     spy.assert_called_once_with(
@@ -205,8 +215,9 @@ class _AppSnippetExtension(_MinimalExtension):
 class _PerAppExtensionService(services.ExtensionService):
     """Declares extensions per app, like Snapcraft."""
 
-    def _get_declared_extensions(self, yaml_data):
-        # The declarations stay in place so extensions can see which apps use them.
+    def get_declared_extensions(self, yaml_data):
+        # Flatten every app's declarations into one ordered list. The declarations
+        # stay in place so extensions can see which apps use them.
         return [
             name
             for app in yaml_data.get("apps", {}).values()
@@ -215,7 +226,7 @@ class _PerAppExtensionService(services.ExtensionService):
 
 
 def test_apply_overridden_declarations(app_metadata, fake_services):
-    """An app can declare extensions per app; each extension is applied once."""
+    """An app can flatten per-app declarations; each extension is applied once."""
     services.ExtensionService.register("desktop", _AppSnippetExtension)
     data = {
         "apps": {
@@ -225,8 +236,11 @@ def test_apply_overridden_declarations(app_metadata, fake_services):
         },
     }
 
-    _PerAppExtensionService(app_metadata, fake_services).apply_extensions(
-        data, project_root=pathlib.Path(), platform=None
+    _apply(
+        _PerAppExtensionService(app_metadata, fake_services),
+        data,
+        project_root=pathlib.Path(),
+        platform=None,
     )
 
     assert data == {
@@ -245,16 +259,22 @@ def test_apply_overridden_declarations(app_metadata, fake_services):
 
 def test_apply_unknown_extension(extension_service):
     with pytest.raises(errors.ExtensionError, match="does not exist"):
-        extension_service.apply_extensions(
-            {"extensions": ["nope"]}, project_root=pathlib.Path(), platform=None
+        _apply(
+            extension_service,
+            {"extensions": ["nope"]},
+            project_root=pathlib.Path(),
+            platform=None,
         )
 
 
 @pytest.mark.parametrize("declared", ["foo", [1], {"a": "b"}, "", 0, {}, False])
 def test_apply_invalid_declaration(extension_service, declared):
     with pytest.raises(errors.ExtensionError, match="must be a list"):
-        extension_service.apply_extensions(
-            {"extensions": declared}, project_root=pathlib.Path(), platform=None
+        _apply(
+            extension_service,
+            {"extensions": declared},
+            project_root=pathlib.Path(),
+            platform=None,
         )
 
 
@@ -263,7 +283,8 @@ def test_experimental_disabled(extension_service, mocker):
     mocker.patch.object(services.ConfigService, "get", return_value=False)
 
     with pytest.raises(errors.ExtensionError, match="is experimental") as exc:
-        extension_service.apply_extensions(
+        _apply(
+            extension_service,
             {"extensions": ["experimental"], "base": "ubuntu@24.04"},
             project_root=pathlib.Path(),
             platform=None,
@@ -281,7 +302,8 @@ def test_experimental_without_config_service(extension_service, mocker):
     )
 
     with pytest.raises(errors.ExtensionError, match="is experimental"):
-        extension_service.apply_extensions(
+        _apply(
+            extension_service,
             {"extensions": ["experimental"], "base": "ubuntu@24.04"},
             project_root=pathlib.Path(),
             platform=None,
@@ -294,7 +316,8 @@ def test_experimental_uses_base_not_build_base(extension_service, mocker):
     services.ExtensionService.register("experimental", _Experimental)
     mocker.patch.object(services.ConfigService, "get", return_value=True)
 
-    extension_service.apply_extensions(
+    _apply(
+        extension_service,
         {"extensions": ["experimental"], "base": "bare", "build-base": "ubuntu@24.04"},
         project_root=pathlib.Path(),
         platform=None,
@@ -303,11 +326,55 @@ def test_experimental_uses_base_not_build_base(extension_service, mocker):
     spy.assert_called_with("bare")
 
 
+@pytest.mark.parametrize(
+    ("data", "platform"),
+    [
+        ({}, None),
+        ({"platforms": {"amd64": None}}, "amd64"),
+        ({"platforms": {"p": {"build-for": ["amd64"]}}}, "p"),
+    ],
+)
+def test_experimental_skipped_without_base(extension_service, mocker, data, platform):
+    """Like Rockcraft, experimental status isn't checked without a base."""
+    spy = mocker.spy(_Experimental, "is_experimental")
+    services.ExtensionService.register("experimental", _Experimental)
+    mocker.patch.object(services.ConfigService, "get", return_value=False)
+
+    _apply(
+        extension_service,
+        {**data, "extensions": ["experimental"]},
+        project_root=pathlib.Path(),
+        platform=platform,
+    )
+
+    spy.assert_not_called()
+
+
+def test_experimental_uses_platform_base(extension_service, mocker):
+    """Without a ``base``, the base comes from the platform, as in Charmcraft."""
+    spy = mocker.spy(_Experimental, "is_experimental")
+    services.ExtensionService.register("experimental", _Experimental)
+    mocker.patch.object(services.ConfigService, "get", return_value=True)
+
+    _apply(
+        extension_service,
+        {
+            "extensions": ["experimental"],
+            "platforms": {"jammy": {"build-for": ["ubuntu@22.04:amd64"]}},
+        },
+        project_root=pathlib.Path(),
+        platform="jammy",
+    )
+
+    spy.assert_called_with("ubuntu@22.04")
+
+
 def test_experimental_enabled(extension_service, mocker, emitter):
     services.ExtensionService.register("experimental", _Experimental)
     mocker.patch.object(services.ConfigService, "get", return_value=True)
 
-    extension_service.apply_extensions(
+    _apply(
+        extension_service,
         {"extensions": ["experimental"], "base": "ubuntu@24.04"},
         project_root=pathlib.Path(),
         platform=None,
@@ -330,8 +397,11 @@ def test_witchcraft_extension(app_metadata, fake_services, base):
         "components": {"vial": {"version": "1"}, "flask": {"summary": "mine"}},
     }
 
-    services.ExtensionService(app_metadata, fake_services).apply_extensions(
-        data, project_root=pathlib.Path(), platform="amd64"
+    _apply(
+        services.ExtensionService(app_metadata, fake_services),
+        data,
+        project_root=pathlib.Path(),
+        platform="amd64",
     )
 
     assert "extensions" not in data
@@ -354,8 +424,11 @@ def test_witchcraft_extension_user_part(app_metadata, fake_services):
         "parts": {"potion.brewing": {"plugin": "dump"}, "mine": {"plugin": "nil"}},
     }
 
-    services.ExtensionService(app_metadata, fake_services).apply_extensions(
-        data, project_root=pathlib.Path(), platform=None
+    _apply(
+        services.ExtensionService(app_metadata, fake_services),
+        data,
+        project_root=pathlib.Path(),
+        platform=None,
     )
 
     assert data["parts"] == {
@@ -373,8 +446,11 @@ def test_witchcraft_extension_invalid_components(
     services.ExtensionService.register("potion", witchcraft_extensions.PotionExtension)
     data = {"base": "ubuntu@24.04", "extensions": ["potion"], "components": components}
 
-    services.ExtensionService(app_metadata, fake_services).apply_extensions(
-        data, project_root=pathlib.Path(), platform=None
+    _apply(
+        services.ExtensionService(app_metadata, fake_services),
+        data,
+        project_root=pathlib.Path(),
+        platform=None,
     )
 
     assert data["components"] == components
@@ -391,8 +467,11 @@ def test_witchcraft_extension_shared_component_mapping(app_metadata, fake_servic
         "components": {"vial": shared, "flask": shared},
     }
 
-    services.ExtensionService(app_metadata, fake_services).apply_extensions(
-        data, project_root=pathlib.Path(), platform=None
+    _apply(
+        services.ExtensionService(app_metadata, fake_services),
+        data,
+        project_root=pathlib.Path(),
+        platform=None,
     )
 
     assert data["components"] == {

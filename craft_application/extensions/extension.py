@@ -21,6 +21,8 @@ import abc
 import copy
 from typing import TYPE_CHECKING, Any, final
 
+import craft_platforms
+
 from craft_application import errors
 
 if TYPE_CHECKING:
@@ -83,9 +85,8 @@ class Extension(abc.ABC):
     Snapcraft's app snippet, can subclass this class, add a ``get_*_snippet()``
     method and override :meth:`apply` to merge it with :func:`merge_snippet_into`.
 
-    Supported bases and experimental status are both checked against the
-    project's ``base``, never its ``build-base``, so an extension that supports
-    ``bare`` accepts a ``bare`` project.
+    Supported bases and experimental status are both checked against
+    :attr:`project_base`.
 
     :ivar project_root: The directory containing the project file.
     :ivar yaml_data: A copy of the raw project as it was before this extension.
@@ -120,10 +121,12 @@ class Extension(abc.ABC):
 
     @staticmethod
     @abc.abstractmethod
-    def is_experimental(base: str | None) -> bool:
+    def is_experimental(base: str) -> bool:
         """Return whether this extension is experimental for the given base.
 
-        :param base: The project's base, or None if it doesn't declare one.
+        This is only called if the project has a base.
+
+        :param base: The project's base, from :attr:`project_base`.
         :returns: True if the extension is experimental on this base.
         """
 
@@ -158,6 +161,45 @@ class Extension(abc.ABC):
         return {}
 
     @property
+    def project_base(self) -> str | None:
+        """The base that supported bases and experimental status are checked against.
+
+        This is the project's ``base``, never its ``build-base``, so an extension
+        that supports ``bare`` accepts a ``bare`` project.
+
+        If the project doesn't declare a ``base``, as in Charmcraft projects with
+        multi-base platforms, this is the base of the platform being processed. It
+        comes from the platform's first ``build-for`` value, such as
+        ``ubuntu@26.04:amd64``, or from the platform's name if the platform has no
+        definition.
+
+        This is None if neither the project nor the platform declares a base.
+        """
+        base = self.yaml_data.get("base")
+        if base:
+            return str(base)
+
+        platforms = self.yaml_data.get("platforms")
+        if not self.platform or not isinstance(platforms, dict):
+            return None
+        if self.platform not in platforms:
+            return None
+        platform = platforms[self.platform]
+        build_for: Any = self.platform
+        if isinstance(platform, dict):
+            build_for = platform.get("build-for") or self.platform
+        if isinstance(build_for, list):
+            build_for = build_for[0] if build_for else None
+        if not isinstance(build_for, str):
+            return None
+        try:
+            distro_base, _ = craft_platforms.parse_base_and_architecture(build_for)
+        except ValueError:
+            # Invalid platforms are reported when the project is validated.
+            return None
+        return str(distro_base) if distro_base else None
+
+    @property
     def _part_name_separator(self) -> str:
         """The separator between the extension name and its part names.
 
@@ -180,17 +222,18 @@ class Extension(abc.ABC):
 
         Applications add their own checks by overriding :meth:`_validate`.
 
-        The supported bases are checked against the project's ``base``, not its
-        ``build-base``, so an extension that supports ``bare`` accepts a ``bare``
-        project.
+        The supported bases are checked against :attr:`project_base`. Like in
+        Rockcraft, if the project has no base, the base checks are skipped, and
+        the extension service doesn't check whether the extension is
+        experimental. The part names are always checked.
 
         :raises ExtensionError: If the base is unsupported or part names are invalid.
         """
-        base = self.yaml_data.get("base")
+        base = self.project_base
         supported_bases = self.get_supported_bases()
         # An empty list of supported bases means the extension supports all bases,
         # and a project without a base has nothing to check.
-        if base and supported_bases and base not in supported_bases:
+        if base is not None and supported_bases and base not in supported_bases:
             raise errors.ExtensionError(
                 f"Extension {self.extension_name!r} does not support base {base!r}.",
                 resolution=f"Supported bases are: {', '.join(sorted(supported_bases))}.",

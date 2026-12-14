@@ -27,6 +27,7 @@ from craft_application import errors
 from craft_application.services import base
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from craft_application.extensions import Extension
@@ -110,58 +111,19 @@ class ExtensionService(base.AppService):
             return cast("type[Extension]", getattr(module, class_name))
         return entry
 
-    def apply_extensions(
-        self,
-        yaml_data: dict[str, Any],
-        *,
-        project_root: Path,
-        platform: str | None,
-    ) -> None:
-        """Apply the extensions declared in a project to its raw data, in place.
-
-        Extensions are applied in the order returned by
-        :meth:`_get_declared_extensions`, which is the order they're declared in
-        unless the application overrides it. Each extension is applied once and
-        sees the project as modified by the extensions before it.
-
-        This should be called on the raw project before it is rendered as a model.
-
-        :param yaml_data: The raw project data.
-        :param project_root: The directory containing the project file.
-        :param platform: The name of the platform being processed, or None if
-            there isn't one.
-        :raises ExtensionError: If an extension is unknown, invalid for the project,
-            or experimental and not enabled.
-        """
-        declared = self._get_declared_extensions(yaml_data)
-
-        # Duplicate declarations are applied once, at their first position.
-        for name in dict.fromkeys(declared):
-            extension = self.get_extension_class(name)(
-                project_root=project_root,
-                yaml_data=copy.deepcopy(yaml_data),
-                extension_name=name,
-                app_name=self._app.name,
-                platform=platform,
-            )
-            extension.validate()
-            self._check_experimental(extension)
-            emit.debug(f"Applying extension {name!r}")
-            extension.apply(yaml_data)
-
-    def _get_declared_extensions(self, yaml_data: dict[str, Any]) -> list[str]:
-        """Collect the names of the extensions declared in a project.
+    def get_declared_extensions(self, yaml_data: dict[str, Any]) -> list[str]:
+        """Get the extensions declared in a project, in the order to apply them.
 
         By default, extensions are declared in the project's top-level
         ``extensions`` key, which this removes from the project. The names are
         returned in the order they're declared in.
 
-        Applications override this to change where extensions are declared or the
-        order they're applied in. For example, Rockcraft can sort the names so
-        extensions are applied alphabetically. Snapcraft declares them in
-        ``apps.<app>.extensions``, so its override can return the names from
-        every app and leave the declarations in place, so its extensions can check
-        which apps declared them.
+        Applications that declare extensions elsewhere override this to flatten
+        their declarations into one ordered list. For example, Snapcraft declares
+        extensions in ``apps.<app>.extensions``, so its override returns the names
+        from every app, in the order they first appear. It can leave the
+        declarations in place so its extensions can check which apps declared
+        them.
 
         :param yaml_data: The raw project data.
         :returns: The names of the declared extensions, in the order to apply them.
@@ -182,14 +144,53 @@ class ExtensionService(base.AppService):
             )
         return declared
 
+    def apply_extensions(
+        self,
+        yaml_data: dict[str, Any],
+        extensions: Sequence[str],
+        *,
+        project_root: Path,
+        platform: str | None,
+    ) -> None:
+        """Apply extensions to a project's raw data, in place.
+
+        Extensions are applied in the order given, which is usually the list from
+        :meth:`get_declared_extensions`. An extension listed more than once is
+        applied once, at its first position. Each extension sees the project as
+        modified by the extensions before it, and can change the whole project.
+
+        This should be called on the raw project before it is rendered as a model.
+
+        :param yaml_data: The raw project data.
+        :param extensions: The names of the extensions to apply, in order.
+        :param project_root: The directory containing the project file.
+        :param platform: The name of the platform being processed, or None if
+            there isn't one.
+        :raises ExtensionError: If an extension is unknown, invalid for the project,
+            or experimental and not enabled.
+        """
+        for name in dict.fromkeys(extensions):
+            extension = self.get_extension_class(name)(
+                project_root=project_root,
+                yaml_data=copy.deepcopy(yaml_data),
+                extension_name=name,
+                app_name=self._app.name,
+                platform=platform,
+            )
+            extension.validate()
+            self._check_experimental(extension)
+            emit.debug(f"Applying extension {name!r}")
+            extension.apply(yaml_data)
+
     def _check_experimental(self, extension: Extension) -> None:
         """Ensure experimental extensions are only used when enabled.
 
         :param extension: The extension to check.
         :raises ExtensionError: If the extension is experimental and not enabled.
         """
-        base_name = extension.yaml_data.get("base")
-        if not extension.is_experimental(base_name):
+        base = extension.project_base
+        # Like in Rockcraft, a project without a base has nothing to check.
+        if base is None or not extension.is_experimental(base):
             return
         if not self._experimental_extensions_enabled():
             raise errors.ExtensionError(

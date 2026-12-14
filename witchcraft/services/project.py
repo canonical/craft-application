@@ -35,8 +35,10 @@ class ProjectService(project.ProjectService):
         platform: str,
     ) -> None:
         """Apply extensions to the project."""
-        self._services.get("extension").apply_extensions(
+        extension_service = self._services.get("extension")
+        extension_service.apply_extensions(
             project,
+            extension_service.get_declared_extensions(project),
             project_root=self.resolve_project_file_path().parent,
             platform=platform,
         )

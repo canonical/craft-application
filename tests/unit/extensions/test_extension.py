@@ -223,6 +223,76 @@ def test_validate_unsupported_bare_base():
         _make({"base": "bare", "build-base": "ubuntu@24.04"}).validate()
 
 
+@pytest.mark.parametrize(
+    ("yaml_data", "platform", "expected"),
+    [
+        pytest.param({}, None, None, id="nothing"),
+        pytest.param({"base": "ubuntu@24.04"}, None, "ubuntu@24.04", id="base"),
+        pytest.param(
+            {"base": "bare", "build-base": "ubuntu@24.04"}, None, "bare", id="bare"
+        ),
+        pytest.param(
+            {
+                "base": "ubuntu@24.04",
+                "platforms": {"p": {"build-for": ["ubuntu@22.04:amd64"]}},
+            },
+            "p",
+            "ubuntu@24.04",
+            id="base-wins",
+        ),
+        pytest.param(
+            {"platforms": {"p": {"build-for": ["ubuntu@22.04:amd64"]}}},
+            "p",
+            "ubuntu@22.04",
+            id="build-for",
+        ),
+        pytest.param(
+            {"platforms": {"p": {"build-for": "ubuntu@22.04:amd64"}}},
+            "p",
+            "ubuntu@22.04",
+            id="build-for-str",
+        ),
+        pytest.param(
+            {"platforms": {"ubuntu@26.04:riscv64": None}},
+            "ubuntu@26.04:riscv64",
+            "ubuntu@26.04",
+            id="shorthand",
+        ),
+        pytest.param({"platforms": {"amd64": None}}, "amd64", None, id="arch-only"),
+        pytest.param(
+            {"platforms": {"p": {"build-for": ["amd64"]}}}, "p", None, id="no-base"
+        ),
+        pytest.param(
+            {"platforms": {"p": {"build-for": ["ubuntu@22.04:amd64"]}}},
+            None,
+            None,
+            id="no-platform",
+        ),
+        pytest.param(
+            {"platforms": {"p": {"build-for": ["ubuntu@22.04:amd64"]}}},
+            "other",
+            None,
+            id="unknown-platform",
+        ),
+        pytest.param({"platforms": {"p": {"build-for": []}}}, "p", None, id="empty"),
+        pytest.param(
+            {"platforms": {"p": {"build-for": ["nope"]}}}, "p", None, id="invalid"
+        ),
+        pytest.param({"platforms": ["p"]}, "p", None, id="invalid-platforms"),
+    ],
+)
+def test_project_base(yaml_data, platform, expected):
+    assert _make(yaml_data, platform).project_base == expected
+
+
+def test_validate_unsupported_platform_base():
+    """Without a ``base``, the platform's base must be supported."""
+    data = {"platforms": {"focal": {"build-for": ["ubuntu@20.04:amd64"]}}}
+
+    with pytest.raises(errors.ExtensionError, match="'ubuntu@20.04'"):
+        _make(data, "focal").validate()
+
+
 def test_validate_bad_part_name():
     class _Bad(_Ext):
         def get_parts_snippet(self):

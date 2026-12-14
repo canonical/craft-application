@@ -71,7 +71,7 @@ class PotionExtension(WitchcraftExtension):
 
     @staticmethod
     @override
-    def is_experimental(base: str | None) -> bool:
+    def is_experimental(base: str) -> bool:
         return False
 
     @override
