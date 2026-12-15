@@ -184,3 +184,36 @@ def test_set_project_failures(
         remote_build.run(parsed_args)
 
     assert exc.value.retcode == 77
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+@pytest.mark.slow
+def test_keyboard_interrupt(
+    mocker, remote_build: RemoteBuild, fake_services, cancel: bool
+) -> None:
+    builder = fake_services.remote_build
+    mocker.patch.object(emit, "confirm", return_value=cancel)
+    mocker.patch.object(builder, "start_builds", return_value=[])
+    mock_cancel = mocker.patch.object(builder, "cancel_builds")
+    mock_cleanup = mocker.patch.object(builder, "cleanup")
+    mock_monitor = mocker.patch.object(
+        RemoteBuild, "_monitor_and_complete", side_effect=[KeyboardInterrupt, 0]
+    )
+    parsed_args = argparse.Namespace(
+        launchpad_accept_public_upload=True,
+        project=None,
+        launchpad_timeout=0,
+        recover=False,
+    )
+
+    assert remote_build.run(parsed_args) is None
+
+    emit.confirm.assert_called_once_with("Cancel builds?", default=True)
+    mock_cleanup.assert_called_once_with()
+    if cancel:
+        mock_cancel.assert_called_once_with()
+        assert mock_monitor.call_count == 1
+    else:
+        # Declining to cancel resumes monitoring instead of exiting.
+        mock_cancel.assert_not_called()
+        assert mock_monitor.call_count == 2
