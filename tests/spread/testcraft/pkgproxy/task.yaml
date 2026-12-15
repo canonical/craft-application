@@ -7,11 +7,14 @@ prepare: |
   snap install pkgproxy --channel=latest/edge
   if [ -n "${http_proxy:-}" ]; then
     # In some networks (e.g. CI) the internet is only reachable through a
-    # proxy; pkgproxy needs it configured for its own upstream fetches.
+    # proxy; pkgproxy needs it configured for its own upstream fetches. The
+    # snap store refuses refresh requests relayed through the shared egress
+    # proxy, so let pkgproxy reach it directly, as the instances of every
+    # other task do.
     snap set pkgproxy \
       http-proxy="${http_proxy}" \
       https-proxy="${https_proxy}" \
-      no-proxy="${no_proxy:-}"
+      no-proxy="${no_proxy:-127.0.0.1},snapcraft.io"
     snap restart pkgproxy
   fi
   for _ in $(seq 60); do
@@ -81,4 +84,6 @@ restore: |
 
 debug: |
   echo "pkgproxy daemon log (tail):"
-  tail -40 /var/snap/pkgproxy/common/pkgproxy.log 2>/dev/null || true
+  journalctl --unit snap.pkgproxy.pkgproxy --no-pager -n 60 2>/dev/null \
+    || journalctl --unit snap.pkgproxy.daemon --no-pager -n 60 2>/dev/null \
+    || true
