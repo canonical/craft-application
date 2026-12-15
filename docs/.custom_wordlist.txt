@@ -1,5 +1,4 @@
 # Leave a blank line at the end of this file to support concatenation
-adoptability
 backend
 backends
 backoff
@@ -60,7 +59,6 @@ Sphinx
 Spread
 spread_test_example
 Starcraft
-subclassing
 subproject
 subprojects
 SVG

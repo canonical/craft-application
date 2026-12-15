@@ -21,9 +21,6 @@ Changelog
 Services
 ========
 
-- Add an ``ExtensionService`` and an ``Extension`` base class, so apps can share
-  one extension mechanism.
-- Add the ``enable_experimental_extensions`` configuration option.
 - The ``lp-test`` testing backend now passes OpenStack application credentials as
   ``clouds.yaml`` content to Spread.
 
