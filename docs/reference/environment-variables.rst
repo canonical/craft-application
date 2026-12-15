@@ -57,12 +57,15 @@ commands.
 ``CRAFT_PKGPROXY``
 ==================
 
-Opt in to using the `pkgproxy <https://zygoon.pl/pkgproxy/>`_ package cache for
+Opt in to using the `pkgproxy <https://gitlab.com/zygoon/pkgproxy>`_
+package cache for
 builds in LXD. Set it to ``true`` to use pkgproxy running on the same machine,
 or to a ``host:port`` address to use a pkgproxy running elsewhere. See
 :doc:`/how-to/use-pkgproxy`.
 
-pkgproxy must be installed on the host or reachable at the given address. The
+pkgproxy must be installed on the host for the ``true`` form; the
+``host:port`` form only needs to reach the given address — the setup is
+applied with the pkgproxy's own setup page. The
 fetch-service supersedes this option: when the fetch-service is active,
 pkgproxy is skipped.
 

@@ -12,8 +12,10 @@ images themselves.
 Requirements
 ------------
 
-- pkgproxy installed on the machine that runs |app|:
-  ``sudo snap install pkgproxy``
+- pkgproxy installed on the machine that runs |app| for the local
+  configuration (``pkgproxy=true``):
+  ``sudo snap install pkgproxy``; a ``host:port`` address only needs to
+  reach a pkgproxy running elsewhere, using its setup page
 - LXD as the build provider
 - Your user in the ``lxd`` group, as for any LXD build
 

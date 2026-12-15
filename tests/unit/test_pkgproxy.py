@@ -15,6 +15,7 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Unit tests for pkgproxy utilities."""
 
+import contextlib
 import http.client
 import json
 import subprocess
@@ -104,24 +105,61 @@ def test_setup_tool(mocker):
     pkgproxy.setup_tool(project="testcraft")
 
     assert run.call_args == mock.call(
-        ["sh", "-c", "pkgproxyctl setup lxd -project testcraft | sh"], check=True
+        ["sh", "-c", "pkgproxyctl setup lxd -project testcraft | sh"],
+        check=True,
+        text=True,
+        input=None,
     )
 
 
 def test_setup_tool_addr(mocker):
-    mocker.patch.object(pkgproxy, "verify_installed")
+    """A remote address uses the pkgproxy setup page, not pkgproxyctl."""
     run = mocker.patch("subprocess.run")
+    mocker.patch.object(
+        pkgproxy,
+        "_fetch_setup_script",
+        return_value="#!/bin/sh\nproject='testcraft'\n",
+    )
 
     pkgproxy.setup_tool(project="testcraft", addr="10.0.0.1:3142")
 
     assert run.call_args == mock.call(
-        [
-            "sh",
-            "-c",
-            "pkgproxyctl setup lxd -project testcraft -addr 10.0.0.1:3142 | sh",
-        ],
+        ["sh"],
         check=True,
+        text=True,
+        input="#!/bin/sh\nproject='testcraft'\n",
     )
+    run.assert_called_once()
+
+
+def test_fetch_setup_script_rewrites_project(monkeypatch):
+    """The setup page script is fetched and retargeted at the app project."""
+    script = "#!/bin/sh\nproject='default'\nrest\n"
+
+    def fake_urlopen(url, timeout):
+        assert url == "http://10.0.0.1:3142/setup/lxd"
+        return contextlib.nullcontext(
+            mock.Mock(read=mock.Mock(return_value=script.encode()))
+        )
+
+    monkeypatch.setattr(pkgproxy.urllib.request, "urlopen", fake_urlopen)
+
+    rewritten = pkgproxy._fetch_setup_script("10.0.0.1:3142", project="testcraft")
+    assert rewritten == "#!/bin/sh\nproject='testcraft'\nrest\n"
+
+
+def test_fetch_setup_script_no_project(monkeypatch):
+    """Error when the setup page script does not name a project."""
+    monkeypatch.setattr(
+        pkgproxy.urllib.request,
+        "urlopen",
+        lambda url, timeout: contextlib.nullcontext(
+            mock.Mock(read=mock.Mock(return_value=b"no project here"))
+        ),
+    )
+
+    with pytest.raises(pkgproxy.PkgProxyError, match="unexpected pkgproxy setup page"):
+        pkgproxy._fetch_setup_script("10.0.0.1:3142", project="testcraft")
 
 
 def test_setup_tool_failure(mocker):
@@ -196,7 +234,11 @@ def test_set_and_clear_setup_marker(monkeypatch):
 
     pkgproxy.set_setup_marker(project="testcraft")
     set_data = run.call_args[0][0][run.call_args[0][0].index("-d") + 1]
-    assert pkgproxy.SETUP_MARKER in set_data
+    assert json.loads(set_data) == {"config": {pkgproxy.SETUP_MARKER: "local"}}
+
+    pkgproxy.set_setup_marker(project="testcraft", value="10.0.0.1:3142")
+    set_data = run.call_args[0][0][run.call_args[0][0].index("-d") + 1]
+    assert json.loads(set_data) == {"config": {pkgproxy.SETUP_MARKER: "10.0.0.1:3142"}}
 
     pkgproxy.clear_setup_marker(project="testcraft")
     clear_data = run.call_args[0][0][run.call_args[0][0].index("-d") + 1]
@@ -212,7 +254,22 @@ def test_undo_tool(mocker):
     assert run.call_args == mock.call(
         ["sh", "-c", "pkgproxyctl setup lxd -undo -project testcraft | sh"],
         check=True,
+        text=True,
+        input=None,
     )
+
+
+def test_undo_tool_addr(mocker):
+    """A remote address uses the setup page's undo script."""
+    run = mocker.patch("subprocess.run")
+    fetch = mocker.patch.object(
+        pkgproxy, "_fetch_setup_script", return_value="# undo\n"
+    )
+
+    pkgproxy.undo_tool(project="testcraft", addr="10.0.0.1:3142")
+
+    fetch.assert_called_once_with("10.0.0.1:3142", project="testcraft", undo=True)
+    assert run.call_args == mock.call(["sh"], check=True, text=True, input="# undo\n")
 
 
 def test_undo_tool_failure(mocker):
@@ -248,6 +305,9 @@ def mock_sync(mocker):
         has_setup_marker=mocker.patch.object(
             pkgproxy, "has_setup_marker", return_value=False
         ),
+        get_setup_marker=mocker.patch.object(
+            pkgproxy, "get_setup_marker", return_value=None
+        ),
         check_local_daemon=mocker.patch.object(
             pkgproxy, "check_local_daemon", return_value={}
         ),
@@ -266,7 +326,9 @@ def test_sync_setup_applies(mock_sync):
 
     mock_sync.check_local_daemon.assert_called_once_with()
     mock_sync.setup_tool.assert_called_once_with(project="testcraft", addr=None)
-    mock_sync.set_setup_marker.assert_called_once_with(project="testcraft")
+    mock_sync.set_setup_marker.assert_called_once_with(
+        project="testcraft", value="local"
+    )
 
 
 def test_sync_setup_applies_addr(mock_sync):
@@ -274,6 +336,9 @@ def test_sync_setup_applies_addr(mock_sync):
 
     mock_sync.check_remote_daemon.assert_called_once_with("10.0.0.1:3142")
     mock_sync.check_local_daemon.assert_not_called()
+    mock_sync.set_setup_marker.assert_called_once_with(
+        project="testcraft", value="10.0.0.1:3142"
+    )
 
 
 def test_sync_setup_skips_applied(mock_sync):
@@ -286,16 +351,16 @@ def test_sync_setup_skips_applied(mock_sync):
 
 
 def test_sync_setup_undoes(mock_sync):
-    mock_sync.has_setup_marker.return_value = True
+    mock_sync.get_setup_marker.return_value = "local"
 
     pkgproxy.sync_setup(project="testcraft", setting=None)
 
-    mock_sync.undo_tool.assert_called_once_with(project="testcraft")
+    mock_sync.undo_tool.assert_called_once_with(project="testcraft", addr=None)
     mock_sync.clear_setup_marker.assert_called_once_with(project="testcraft")
 
 
 def test_sync_setup_undo_error_is_best_effort(mock_sync):
-    mock_sync.has_setup_marker.return_value = True
+    mock_sync.get_setup_marker.return_value = "local"
     mock_sync.undo_tool.side_effect = pkgproxy.PkgProxyError("boom")
 
     pkgproxy.sync_setup(project="testcraft", setting=False)
@@ -329,6 +394,7 @@ def test_configure_hook(mocker, mock_sync, config_data, expected_undo):
     _FakeSnapConfigOptions.data = config_data
     # For undo cases the marker is present; for apply cases it is not.
     mock_sync.has_setup_marker.return_value = expected_undo
+    mock_sync.get_setup_marker.return_value = "local" if expected_undo else None
 
     pkgproxy.configure_hook(app_name="testcraft")
 

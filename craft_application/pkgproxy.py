@@ -15,19 +15,23 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Utilities to interact with pkgproxy.
 
-pkgproxy (https://zygoon.pl/pkgproxy/) is a systemwide package caching proxy. The
-integration works by asking pkgproxy's ``pkgproxyctl`` tool to point the
-build environment's LXD project at the proxy, in the same way a user would
-set it up by hand with ``pkgproxyctl setup <tool> -project <project>``.
+pkgproxy (https://gitlab.com/zygoon/pkgproxy, docs at
+https://zygoon.pl/pkgproxy/) is a systemwide package caching proxy. The
+integration works by asking pkgproxy's ``pkgproxyctl`` tool, or the
+pkgproxy's own setup page for a remote proxy, to point the build
+environment's LXD project at the proxy, in the same way a user would set
+it up by hand with ``pkgproxyctl setup lxd -project <project>``.
 """
 
 import contextlib
 import http.client
 import json
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
+import urllib.request
 
 import snaphelpers
 from craft_cli import CraftError, EmitterMode, emit
@@ -163,32 +167,100 @@ def verify_installed() -> None:
         )
 
 
+#: The path on the pkgproxy setup page that serves the LXD setup script.
+_SETUP_PAGE_LXD_PATH = "/setup/lxd"
+
+
 def setup_tool(*, project: str, addr: str | None = None) -> None:
     """Point a LXD project's build environments at pkgproxy.
 
-    This runs the same commands a user would run to set up the tool by hand:
-    ``pkgproxyctl setup lxd -project <project>``, applied by piping its
-    output through ``sh``. The script patches the project's default profile
-    and removes stale base instances, so the next launch uses pkgproxy.
+    This runs the same commands a user would run to set up the tool by hand,
+    applied by piping their output through ``sh``:
+
+    - With pkgproxy installed locally, ``pkgproxyctl setup lxd -project
+      <project>``.
+    - Otherwise, for a remote pkgproxy at ``addr``, the equivalent setup
+      script from pkgproxy's setup page at ``http://<addr>/setup/lxd``, with
+      the project it targets rewritten. The script travels over plain HTTP
+      in either case; piping it to ``sh`` trusts the network to the pkgproxy
+      the same way using the proxy does.
+
+    The script patches the project's default profile and removes stale base
+    instances, so the next launch uses pkgproxy.
 
     :param project: The name of the LXD project used by the app.
     :param addr: The pkgproxy address as ``host:port``. If None, the local
       daemon's defaults are used.
     """
+    if addr:
+        command = _fetch_setup_script(addr, project=project)
+        emit.debug(
+            f"Applying pkgproxy setup: setup page at {addr}, project {project!r}"
+        )
+        _run_setup_script(
+            command, error=f"pkgproxy setup for LXD project {project!r} failed"
+        )
+        return
+
     verify_installed()
     command = f"pkgproxyctl setup lxd -project {project}"
-    if addr:
-        command += f" -addr {addr}"
     emit.debug(f"Applying pkgproxy setup: {command} | sh")
-    try:
-        subprocess.run(["sh", "-c", f"{command} | sh"], check=True)
-    except subprocess.CalledProcessError as exc:
-        raise PkgProxyError(
-            f"pkgproxy setup for LXD project {project!r} failed",
-            details=f"Command: {command} | sh\nRun it by hand for more details.",
-        ) from exc
+    _run_setup_script(
+        None,
+        shell_command=f"{command} | sh",
+        error=f"pkgproxy setup for LXD project {project!r} failed",
+    )
     # The setup deletes stale base instances; craft-providers recreates them
     # with the patched profile on the next launch.
+
+
+def _fetch_setup_script(addr: str, *, project: str, undo: bool = False) -> str:
+    """Fetch the LXD setup (or undo) script from a pkgproxy setup page.
+
+    The script targets the project named by pkgproxyctl; rewrite the
+    ``project='...'`` assignment so it targets the app's LXD project.
+    """
+    url = f"http://{addr}{_SETUP_PAGE_LXD_PATH}{'?undo=1' if undo else ''}"
+    try:
+        with urllib.request.urlopen(url, timeout=API_TIMEOUT) as response:
+            script = response.read().decode()
+    except OSError as exc:
+        raise PkgProxyError(
+            f"cannot fetch the pkgproxy setup page at {url!r}",
+            details=str(exc),
+        ) from exc
+    rewritten, count = re.subn(
+        r"project='[^']*'", f"project='{project}'", script, count=1
+    )
+    if count != 1:
+        raise PkgProxyError(
+            "unexpected pkgproxy setup page response",
+            details=f"The script at {url!r} does not name a project.",
+        )
+    return rewritten
+
+
+def _run_setup_script(
+    script: str | None,
+    *,
+    shell_command: str | None = None,
+    error: str,
+) -> None:
+    """Pipe a pkgproxy setup (or undo) script through ``sh``.
+
+    Either pass the script text (piped on stdin) or a ``shell_command`` to
+    run through ``sh -c`` (e.g. ``pkgproxyctl ... | sh``).
+    """
+    command: list[str] = ["sh"]
+    if shell_command:
+        command.extend(["-c", shell_command])
+    try:
+        subprocess.run(command, input=script, check=True, text=True)
+    except subprocess.CalledProcessError as exc:
+        raise PkgProxyError(
+            error,
+            details="Run the setup script by hand for more details.",
+        ) from exc
 
 
 def _apply_setup(*, project: str, setting: bool | str) -> None:
@@ -200,15 +272,17 @@ def _apply_setup(*, project: str, setting: bool | str) -> None:
         return
 
     addr: str | None = None
+    marker_value = "local"
     if isinstance(setting, str):
         addr = setting
+        marker_value = setting
         info = check_remote_daemon(addr)
     else:
         info = check_local_daemon()
     emit.progress(f"Using {format_daemon_info(info)}")
 
     setup_tool(project=project, addr=addr)
-    set_setup_marker(project=project)
+    set_setup_marker(project=project, value=marker_value)
 
 
 def _undo_setup(*, project: str) -> None:
@@ -220,10 +294,11 @@ def _undo_setup(*, project: str) -> None:
     marker is kept, so the next attempt retries the undo.
     """
     try:
-        if not has_setup_marker(project=project):
+        marker = get_setup_marker(project=project)
+        if marker is None:
             return
         emit.progress("Undoing the pkgproxy setup of the build environment.")
-        undo_tool(project=project)
+        undo_tool(project=project, addr=None if marker == "local" else marker)
         clear_setup_marker(project=project)
     except (PkgProxyError, OSError) as exc:
         emit.progress(f"Warning: could not undo the pkgproxy setup: {exc}")
@@ -292,11 +367,16 @@ def _lxc_query(action: str, data: str | None, project: str) -> str:
     return result.stdout
 
 
-def has_setup_marker(*, project: str) -> bool:
-    """Whether ``project``'s default profile carries the craft setup marker.
+def get_setup_marker(*, project: str) -> str | None:
+    """Get the craft setup marker value from a LXD project's profile.
 
-    A project that does not exist yet (e.g. before the first build) has no
-    marker.
+    The marker value names the pkgproxy the setup applied: ``local`` for
+    the local daemon, or a ``host:port`` address for a remote one. Older
+    craft-application versions stored just ``true``; treat that as local.
+
+    :returns: The marker value, or None when the profile carries no marker.
+      A project that does not exist yet (e.g. before the first build) has
+      no marker.
 
     :raises PkgProxyError: If LXD cannot be queried.
     """
@@ -310,7 +390,7 @@ def has_setup_marker(*, project: str) -> bool:
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         if "not found" in result.stderr.lower():
-            return False
+            return None
         raise PkgProxyError(
             f"cannot query LXD project {project!r}",
             details=result.stderr.strip() or f"Command: {' '.join(command)}",
@@ -319,12 +399,24 @@ def has_setup_marker(*, project: str) -> bool:
         config = json.loads(result.stdout).get("config", {})
     except json.JSONDecodeError as exc:
         raise PkgProxyError(f"invalid LXD API response: {exc}") from exc
-    return SETUP_MARKER in config
+    value = config.get(SETUP_MARKER)
+    if value in (None, "", "true"):
+        return "local" if value else None
+    return str(value)
 
 
-def set_setup_marker(*, project: str) -> None:
-    """Mark the project as set up by craft-application."""
-    _lxc_query("PATCH", json.dumps({"config": {SETUP_MARKER: "true"}}), project)
+def has_setup_marker(*, project: str) -> bool:
+    """Whether ``project``'s default profile carries the craft setup marker."""
+    return get_setup_marker(project=project) is not None
+
+
+def set_setup_marker(*, project: str, value: str = "local") -> None:
+    """Mark the project as set up by craft-application.
+
+    :param value: The pkgproxy the setup applied: ``local``, or a
+      ``host:port`` address.
+    """
+    _lxc_query("PATCH", json.dumps({"config": {SETUP_MARKER: value}}), project)
 
 
 def clear_setup_marker(*, project: str) -> None:
@@ -332,22 +424,29 @@ def clear_setup_marker(*, project: str) -> None:
     _lxc_query("PATCH", json.dumps({"config": {SETUP_MARKER: ""}}), project)
 
 
-def undo_tool(*, project: str) -> None:
+def undo_tool(*, project: str, addr: str | None = None) -> None:
     """Undo the pkgproxy setup for a LXD project.
 
-    This runs the undo commands a user would run by hand:
-    ``pkgproxyctl setup lxd -undo -project <project>``, applied by piping
-    the output through ``sh``.
+    This runs the undo commands a user would run by hand, the counterpart
+    of :func:`setup_tool`:
+
+    - With pkgproxy installed locally, ``pkgproxyctl setup lxd -undo
+      -project <project>``.
+    - Otherwise, for a remote pkgproxy at ``addr``, the undo script from
+      the setup page at ``http://<addr>/setup/lxd``.
 
     :param project: The name of the LXD project used by the app.
+    :param addr: The pkgproxy address as ``host:port``. If None, the local
+      daemon's defaults are used.
     """
+    error = f"pkgproxy setup undo for LXD project {project!r} failed"
+    if addr:
+        script = _fetch_setup_script(addr, project=project, undo=True)
+        emit.debug(f"Undoing pkgproxy setup: setup page at {addr}, project {project!r}")
+        _run_setup_script(script, error=error)
+        return
+
     verify_installed()
     command = f"pkgproxyctl setup lxd -undo -project {project}"
     emit.debug(f"Undoing pkgproxy setup: {command} | sh")
-    try:
-        subprocess.run(["sh", "-c", f"{command} | sh"], check=True)
-    except subprocess.CalledProcessError as exc:
-        raise PkgProxyError(
-            f"pkgproxy setup undo for LXD project {project!r} failed",
-            details=f"Command: {command} | sh\nRun it by hand for more details.",
-        ) from exc
+    _run_setup_script(None, shell_command=f"{command} | sh", error=error)

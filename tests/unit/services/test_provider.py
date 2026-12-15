@@ -1334,11 +1334,15 @@ def mock_lxd_named_provider(mocker, provider_service):
 def mock_pkgproxy(mocker):
     """Mock out all pkgproxy interactions in the provider module."""
     mocker.patch.object(provider.pkgproxy, "has_setup_marker", return_value=False)
+    mocker.patch.object(provider.pkgproxy, "get_setup_marker", return_value=None)
     mocker.patch.object(provider.pkgproxy, "check_local_daemon", return_value={})
     mocker.patch.object(provider.pkgproxy, "check_remote_daemon", return_value={})
     return mock.MagicMock(
         has_setup_marker=mocker.patch.object(
             provider.pkgproxy, "has_setup_marker", return_value=False
+        ),
+        get_setup_marker=mocker.patch.object(
+            provider.pkgproxy, "get_setup_marker", return_value=None
         ),
         check_local_daemon=mocker.patch.object(
             provider.pkgproxy, "check_local_daemon", return_value={}
@@ -1369,13 +1373,13 @@ def test_setup_pkgproxy_disabled_with_marker(
     provider_service, mocker, mock_lxd_named_provider, mock_pkgproxy
 ):
     """A setup previously applied by craft is undone when pkgproxy is unset."""
-    mock_pkgproxy.has_setup_marker.return_value = True
+    mock_pkgproxy.get_setup_marker.return_value = "local"
 
     provider_service._setup_pkgproxy()
 
     mock_pkgproxy.check_local_daemon.assert_not_called()
     mock_pkgproxy.setup_tool.assert_not_called()
-    mock_pkgproxy.undo_tool.assert_called_once_with(project="testcraft")
+    mock_pkgproxy.undo_tool.assert_called_once_with(project="testcraft", addr=None)
     mock_pkgproxy.clear_setup_marker.assert_called_once_with(project="testcraft")
 
 
@@ -1392,7 +1396,9 @@ def test_setup_pkgproxy_bool(
 
     mock_pkgproxy.check_local_daemon.assert_called_once_with()
     mock_pkgproxy.setup_tool.assert_called_once_with(project="testcraft", addr=None)
-    mock_pkgproxy.set_setup_marker.assert_called_once_with(project="testcraft")
+    mock_pkgproxy.set_setup_marker.assert_called_once_with(
+        project="testcraft", value="local"
+    )
     mock_pkgproxy.undo_tool.assert_not_called()
 
 
@@ -1429,7 +1435,9 @@ def test_setup_pkgproxy_addr(
     mock_pkgproxy.setup_tool.assert_called_once_with(
         project="testcraft", addr="10.0.0.1:3142"
     )
-    mock_pkgproxy.set_setup_marker.assert_called_once_with(project="testcraft")
+    mock_pkgproxy.set_setup_marker.assert_called_once_with(
+        project="testcraft", value="10.0.0.1:3142"
+    )
 
 
 def test_setup_pkgproxy_not_lxd(
