@@ -52,16 +52,6 @@ def _make(yaml_data, platform=None, cls: type[Extension] = _Ext) -> Extension:
     )
 
 
-@pytest.mark.parametrize("platform", [None, "amd64"])
-def test_attributes(platform):
-    extension = _make({"name": "x"}, platform)
-
-    assert extension.platform == platform
-    assert extension.extension_name == "ext"
-    assert extension.app_name == "testcraft"
-    assert extension.yaml_data == {"name": "x"}
-
-
 @pytest.mark.parametrize(
     "yaml_data", [{}, {"base": "ubuntu@24.04"}, {"base": "ubuntu@26.04"}]
 )

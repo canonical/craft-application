@@ -58,6 +58,13 @@ class _RecorderB(_Recorder):
     extension_name = "b"
 
 
+def _register(name, extension_class):
+    """Register an extension class from a module, as apps do."""
+    services.ExtensionService.register(
+        name, extension_class.__name__, module=extension_class.__module__
+    )
+
+
 def _apply(service, yaml_data, **kwargs):
     """Apply the declared extensions, as an app's project service does."""
     service.apply_extensions(
@@ -67,22 +74,12 @@ def _apply(service, yaml_data, **kwargs):
 
 @pytest.fixture
 def extension_service(app_metadata, fake_services) -> services.ExtensionService:
-    services.ExtensionService.register("testcraft-extension", _MinimalExtension)
+    _register("testcraft-extension", _MinimalExtension)
     return services.ExtensionService(app_metadata, fake_services)
 
 
 def test_service_factory(fake_services):
     assert isinstance(fake_services.get("extension"), services.ExtensionService)
-
-
-def test_register_by_name_requires_module():
-    with pytest.raises(ValueError, match="Must set module"):
-        services.ExtensionService.register("x", "PotionExtension")
-
-
-def test_register_by_class_forbids_module():
-    with pytest.raises(ValueError, match="Must not set module"):
-        services.ExtensionService.register("x", _MinimalExtension, module="m")
 
 
 def test_lazy_registration(extension_service):
@@ -97,15 +94,24 @@ def test_lazy_registration(extension_service):
     )
 
 
-@pytest.mark.parametrize("lazy", [False, True])
-def test_name_mismatch(extension_service, lazy):
+def test_lazy_registration_imports_on_use(extension_service, mocker):
+    """Registering an extension doesn't import it."""
+    spy = mocker.spy(importlib, "import_module")
+
+    services.ExtensionService.register(
+        "potion", "PotionExtension", module="witchcraft.extensions"
+    )
+    spy.assert_not_called()
+
+    extension_service.get_extension_class("potion")
+    spy.assert_called_once_with("witchcraft.extensions")
+
+
+def test_name_mismatch(extension_service):
     """The registered name must match the class's ``extension_name``."""
-    if lazy:
-        services.ExtensionService.register(
-            "other", "PotionExtension", module="witchcraft.extensions"
-        )
-    else:
-        services.ExtensionService.register("other", _MinimalExtension)
+    services.ExtensionService.register(
+        "other", "PotionExtension", module="witchcraft.extensions"
+    )
 
     with pytest.raises(ValueError, match="registered as 'other'"):
         extension_service.get_extension_class("other")
@@ -118,7 +124,7 @@ def test_unregister(extension_service):
 
 
 def test_get_extension_names(extension_service):
-    services.ExtensionService.register("a", _RecorderA)
+    _register("a", _RecorderA)
 
     assert extension_service.get_extension_names() == ["a", "testcraft-extension"]
 
@@ -164,8 +170,8 @@ def test_apply_no_extensions(extension_service, data):
 
 def test_apply_declaration_order(extension_service):
     """By default, extensions are applied in the order they're declared in."""
-    services.ExtensionService.register("b", _RecorderB)
-    services.ExtensionService.register("a", _RecorderA)
+    _register("b", _RecorderB)
+    _register("a", _RecorderA)
     data = {"extensions": ["b", "a"]}
 
     _apply(extension_service, data, project_root=pathlib.Path(), platform=None)
@@ -174,29 +180,38 @@ def test_apply_declaration_order(extension_service):
 
 
 def test_get_declared_extensions(extension_service):
+    """Getting the declarations leaves them in the project."""
     data = {"name": "x", "extensions": ["b", "a", "b"]}
 
     assert extension_service.get_declared_extensions(data) == ["b", "a", "b"]
+    assert data == {"name": "x", "extensions": ["b", "a", "b"]}
+
+
+@pytest.mark.parametrize("data", [{"name": "x"}, {"name": "x", "extensions": ["a"]}])
+def test_discard_declared_extensions(extension_service, data):
+    extension_service.discard_declared_extensions(data)
+
     assert data == {"name": "x"}
 
 
 def test_apply_given_order(extension_service):
     """Extensions are applied in exactly the order the app passes in."""
-    services.ExtensionService.register("b", _RecorderB)
-    services.ExtensionService.register("a", _RecorderA)
+    _register("b", _RecorderB)
+    _register("a", _RecorderA)
     data = {"extensions": ["a"]}
 
     extension_service.apply_extensions(
         data, ["b", "a"], project_root=pathlib.Path(), platform=None
     )
 
-    # The service doesn't read the project's declarations itself.
-    assert data == {"extensions": ["a"], "applied": ["b", "a"]}
+    # The service doesn't read the project's declarations itself, but it
+    # removes them once the extensions are applied.
+    assert data == {"applied": ["b", "a"]}
 
 
 def test_apply_duplicates_once(extension_service):
-    services.ExtensionService.register("a", _RecorderA)
-    services.ExtensionService.register("b", _RecorderB)
+    _register("a", _RecorderA)
+    _register("b", _RecorderB)
     data = {"extensions": ["b", "a", "b"]}
 
     _apply(extension_service, data, project_root=pathlib.Path(), platform=None)
@@ -218,7 +233,7 @@ def test_apply_passes_context(extension_service, mocker):
     spy.assert_called_once_with(
         mocker.ANY,
         project_root=pathlib.Path("/root"),
-        yaml_data={"name": "x"},
+        yaml_data={"name": "x", "extensions": ["testcraft-extension"]},
         app_name="testcraft",
         platform="my-platform",
     )
@@ -240,18 +255,21 @@ class _PerAppExtensionService(services.ExtensionService):
     """Declares extensions per app, like Snapcraft."""
 
     def get_declared_extensions(self, yaml_data):
-        # Flatten every app's declarations into one ordered list. The declarations
-        # stay in place so extensions can see which apps use them.
+        # Flatten every app's declarations into one ordered list.
         return [
             name
             for app in yaml_data.get("apps", {}).values()
             for name in app.get("extensions", [])
         ]
 
+    def discard_declared_extensions(self, yaml_data):
+        for app in yaml_data.get("apps", {}).values():
+            app.pop("extensions", None)
+
 
 def test_apply_overridden_declarations(app_metadata, fake_services):
     """An app can flatten per-app declarations; each extension is applied once."""
-    services.ExtensionService.register("desktop", _AppSnippetExtension)
+    _register("desktop", _AppSnippetExtension)
     data = {
         "apps": {
             "one": {"command": "one", "extensions": ["desktop"]},
@@ -267,15 +285,13 @@ def test_apply_overridden_declarations(app_metadata, fake_services):
         platform=None,
     )
 
+    # The extension saw which apps declared it, and the declarations were then
+    # removed by the app's override.
     assert data == {
         "apps": {
-            "one": {"command": "one", "extensions": ["desktop"], "plugs": ["desktop"]},
+            "one": {"command": "one", "plugs": ["desktop"]},
             "two": {"command": "two"},
-            "three": {
-                "command": "three",
-                "extensions": ["desktop"],
-                "plugs": ["desktop"],
-            },
+            "three": {"command": "three", "plugs": ["desktop"]},
         },
         "parts": {},
     }
@@ -303,7 +319,7 @@ def test_apply_invalid_declaration(extension_service, declared):
 
 
 def test_experimental_disabled(extension_service, mocker):
-    services.ExtensionService.register("experimental", _Experimental)
+    _register("experimental", _Experimental)
     mocker.patch.object(services.ConfigService, "get", return_value=False)
 
     with pytest.raises(errors.ExtensionError, match="is experimental") as exc:
@@ -320,7 +336,7 @@ def test_experimental_disabled(extension_service, mocker):
 
 def test_experimental_without_config_service(extension_service, mocker):
     """An app without a config service can't enable experimental extensions."""
-    services.ExtensionService.register("experimental", _Experimental)
+    _register("experimental", _Experimental)
     mocker.patch.object(
         extension_service._services, "get", side_effect=AttributeError("config")
     )
@@ -337,7 +353,7 @@ def test_experimental_without_config_service(extension_service, mocker):
 def test_experimental_uses_base_not_build_base(extension_service, mocker):
     """Like Rockcraft, ``is_experimental`` receives the project's ``base``."""
     spy = mocker.spy(_Experimental, "is_experimental")
-    services.ExtensionService.register("experimental", _Experimental)
+    _register("experimental", _Experimental)
     mocker.patch.object(services.ConfigService, "get", return_value=True)
 
     _apply(
@@ -361,7 +377,7 @@ def test_experimental_uses_base_not_build_base(extension_service, mocker):
 def test_experimental_skipped_without_base(extension_service, mocker, data, platform):
     """Like Rockcraft, experimental status isn't checked without a base."""
     spy = mocker.spy(_Experimental, "is_experimental")
-    services.ExtensionService.register("experimental", _Experimental)
+    _register("experimental", _Experimental)
     mocker.patch.object(services.ConfigService, "get", return_value=False)
 
     _apply(
@@ -377,7 +393,7 @@ def test_experimental_skipped_without_base(extension_service, mocker, data, plat
 def test_experimental_uses_platform_base(extension_service, mocker):
     """Without a ``base``, the base comes from the platform, as in Charmcraft."""
     spy = mocker.spy(_Experimental, "is_experimental")
-    services.ExtensionService.register("experimental", _Experimental)
+    _register("experimental", _Experimental)
     mocker.patch.object(services.ConfigService, "get", return_value=True)
 
     _apply(
@@ -394,7 +410,7 @@ def test_experimental_uses_platform_base(extension_service, mocker):
 
 
 def test_experimental_enabled(extension_service, mocker, emitter):
-    services.ExtensionService.register("experimental", _Experimental)
+    _register("experimental", _Experimental)
     mocker.patch.object(services.ConfigService, "get", return_value=True)
 
     _apply(
@@ -412,8 +428,9 @@ def test_experimental_enabled(extension_service, mocker, emitter):
 @pytest.mark.parametrize("base", ["ubuntu@24.04", "ubuntu@26.04"])
 def test_witchcraft_extension(app_metadata, fake_services, base):
     """Witchcraft's extension uses every snippet, including its own component one."""
-    witchcraft_extensions = importlib.import_module("witchcraft.extensions")
-    services.ExtensionService.register("potion", witchcraft_extensions.PotionExtension)
+    services.ExtensionService.register(
+        "potion", "PotionExtension", module="witchcraft.extensions"
+    )
     data = {
         "base": base,
         "extensions": ["potion"],
@@ -440,8 +457,9 @@ def test_witchcraft_extension(app_metadata, fake_services, base):
 
 def test_witchcraft_extension_user_part(app_metadata, fake_services):
     """A user part that replaces the extension's part doesn't depend on itself."""
-    witchcraft_extensions = importlib.import_module("witchcraft.extensions")
-    services.ExtensionService.register("potion", witchcraft_extensions.PotionExtension)
+    services.ExtensionService.register(
+        "potion", "PotionExtension", module="witchcraft.extensions"
+    )
     data = {
         "base": "ubuntu@24.04",
         "extensions": ["potion"],
@@ -466,8 +484,9 @@ def test_witchcraft_extension_invalid_components(
     app_metadata, fake_services, components
 ):
     """Invalid components are left for the project model to report."""
-    witchcraft_extensions = importlib.import_module("witchcraft.extensions")
-    services.ExtensionService.register("potion", witchcraft_extensions.PotionExtension)
+    services.ExtensionService.register(
+        "potion", "PotionExtension", module="witchcraft.extensions"
+    )
     data = {"base": "ubuntu@24.04", "extensions": ["potion"], "components": components}
 
     _apply(
@@ -482,8 +501,9 @@ def test_witchcraft_extension_invalid_components(
 
 def test_witchcraft_extension_shared_component_mapping(app_metadata, fake_services):
     """Components sharing one mapping through a YAML alias get their own summary."""
-    witchcraft_extensions = importlib.import_module("witchcraft.extensions")
-    services.ExtensionService.register("potion", witchcraft_extensions.PotionExtension)
+    services.ExtensionService.register(
+        "potion", "PotionExtension", module="witchcraft.extensions"
+    )
     shared = {"version": "1"}
     data = {
         "base": "ubuntu@24.04",

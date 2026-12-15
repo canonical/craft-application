@@ -48,6 +48,8 @@ def merge_snippet(existing: Any, snippet: Any) -> Any:  # noqa: ANN401
     if isinstance(existing, list) and isinstance(snippet, list):
         merged = copy.deepcopy(snippet) + existing
         if all(isinstance(item, str) for item in merged):
+            # Remove duplicate strings, keeping the first of each.
+            # dict.fromkeys() keeps the order, unlike set().
             return list(dict.fromkeys(merged))
         return merged
 

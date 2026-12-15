@@ -36,37 +36,23 @@ if TYPE_CHECKING:
 class ExtensionService(base.AppService):
     """Registers extensions and applies them to projects."""
 
-    _extension_classes: ClassVar[dict[str, tuple[str, str] | type[Extension]]] = {}
+    _extension_classes: ClassVar[dict[str, tuple[str, str]]] = {}
+    """Registered extensions, as (module, class name) pairs keyed by name."""
 
     @classmethod
-    def register(
-        cls,
-        name: str,
-        extension_class: type[Extension] | str,
-        *,
-        module: str | None = None,
-    ) -> None:
+    def register(cls, name: str, extension_class: str, *, module: str) -> None:
         """Register an extension.
 
+        Extensions are registered by name and only imported when they're used, so
+        registering many extensions doesn't slow down the application's startup.
+
         :param name: The name of the extension, as used in a project file. This
-            must match the class's ``extension_name``. It's needed here so lazily
-            registered extensions can be listed without importing them.
-        :param extension_class: Either an extension class or the name of one.
-        :param module: If ``extension_class`` is a string, the module to import
-            the class from when it is first needed.
-        :raises ValueError: If ``module`` is missing for a class given by name, or
-            set for a class given by value.
+            must match the class's ``extension_name``. It's needed here so
+            extensions can be listed without importing them.
+        :param extension_class: The name of the extension class.
+        :param module: The module to import the class from when it's first needed.
         """
-        if isinstance(extension_class, str):
-            if module is None:
-                raise ValueError("Must set module if extension_class is set by name.")
-            cls._extension_classes[name] = (module, extension_class)
-        else:
-            if module is not None:
-                raise ValueError(
-                    "Must not set module if extension_class is passed by value."
-                )
-            cls._extension_classes[name] = extension_class
+        cls._extension_classes[name] = (module, extension_class)
 
     @classmethod
     def unregister(cls, name: str) -> None:
@@ -108,34 +94,32 @@ class ExtensionService(base.AppService):
                 if available
                 else "No extensions are available for this application.",
             )
-        entry = cls._extension_classes[name]
-        if isinstance(entry, tuple):
-            module_name, class_name = entry
-            module = importlib.import_module(module_name)
-            entry = cast("type[Extension]", getattr(module, class_name))
+        module_name, class_name = cls._extension_classes[name]
+        module = importlib.import_module(module_name)
+        extension_class = cast("type[Extension]", getattr(module, class_name))
         # The class's name is used for its part names, so a mismatch is a bug in
         # the application rather than in the project.
-        extension_name = getattr(entry, "extension_name", None)
+        extension_name = getattr(extension_class, "extension_name", None)
         if extension_name != name:
             raise ValueError(
-                f"Extension class {entry.__name__} has extension_name "
+                f"Extension class {class_name} has extension_name "
                 f"{extension_name!r} but is registered as {name!r}."
             )
-        return entry
+        return extension_class
 
     def get_declared_extensions(self, yaml_data: dict[str, Any]) -> list[str]:
         """Get the extensions declared in a project, in the order to apply them.
 
         By default, extensions are declared in the project's top-level
-        ``extensions`` key, which this removes from the project. The names are
-        returned in the order they're declared in.
+        ``extensions`` key. The names are returned in the order they're declared
+        in. The declarations stay in the project until :meth:`apply_extensions`
+        removes them with :meth:`discard_declared_extensions`.
 
         Applications that declare extensions elsewhere override this to flatten
-        their declarations into one ordered list. For example, Snapcraft declares
-        extensions in ``apps.<app>.extensions``, so its override returns the names
-        from every app, in the order they first appear. It can leave the
-        declarations in place so its extensions can check which apps declared
-        them.
+        their declarations into one ordered list, and override
+        :meth:`discard_declared_extensions` to remove them. For example, Snapcraft
+        declares extensions in ``apps.<app>.extensions``, so its override returns
+        the names from every app, in the order they first appear.
 
         :param yaml_data: The raw project data.
         :returns: The names of the declared extensions, in the order to apply them.
@@ -144,7 +128,7 @@ class ExtensionService(base.AppService):
         """
         # Only a missing or null key means "no extensions"; other falsey values
         # such as "" or {} are invalid and must not be silently accepted.
-        declared = yaml_data.pop("extensions", None)
+        declared = yaml_data.get("extensions")
         if declared is None:
             return []
         if not isinstance(declared, list) or not all(
@@ -155,6 +139,20 @@ class ExtensionService(base.AppService):
                 resolution="Ensure all entries in 'extensions' are strings.",
             )
         return declared
+
+    def discard_declared_extensions(self, yaml_data: dict[str, Any]) -> None:
+        """Remove the extension declarations from a project's raw data, in place.
+
+        :meth:`apply_extensions` calls this after applying the extensions, so the
+        declarations don't reach the project model.
+
+        By default, this removes the project's top-level ``extensions`` key.
+        Applications that override :meth:`get_declared_extensions` to declare
+        extensions elsewhere override this to remove those declarations.
+
+        :param yaml_data: The raw project data.
+        """
+        yaml_data.pop("extensions", None)
 
     def apply_extensions(
         self,
@@ -170,6 +168,8 @@ class ExtensionService(base.AppService):
         :meth:`get_declared_extensions`. An extension listed more than once is
         applied once, at its first position. Each extension sees the project as
         modified by the extensions before it, and can change the whole project.
+        Extensions can see the declarations, which are removed with
+        :meth:`discard_declared_extensions` once all extensions are applied.
 
         This should be called on the raw project before it is rendered as a model.
 
@@ -181,6 +181,8 @@ class ExtensionService(base.AppService):
         :raises ExtensionError: If an extension is unknown, invalid for the project,
             or experimental and not enabled.
         """
+        # dict.fromkeys() drops duplicates while keeping the order, so each
+        # extension is applied once, at its first position.
         for name in dict.fromkeys(extensions):
             extension = self.get_extension_class(name)(
                 project_root=project_root,
@@ -192,6 +194,7 @@ class ExtensionService(base.AppService):
             self._check_experimental(extension)
             emit.debug(f"Applying extension {name!r}")
             extension.apply(yaml_data)
+        self.discard_declared_extensions(yaml_data)
 
     def _check_experimental(self, extension: Extension) -> None:
         """Ensure experimental extensions are only used when enabled.

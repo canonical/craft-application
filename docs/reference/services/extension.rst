@@ -10,7 +10,8 @@ The extension service registers project extensions and applies them to a
 project's raw data.
 
 Each extension class sets its name in ``extension_name``, and apps register it
-under that name with ``ExtensionService.register()``. To apply extensions,
+under that name with ``ExtensionService.register()``, giving the class's name and
+module. Extensions are only imported when they're used. To apply extensions,
 apps get the ordered list of declared extensions from
 ``ExtensionService.get_declared_extensions()`` and pass it to
 ``ExtensionService.apply_extensions()``, from their
@@ -32,11 +33,15 @@ whole project. The platform passed to each extension is ``None`` when no
 platform was selected.
 
 By default, extensions are declared in the project's top-level ``extensions``
-key, which ``get_declared_extensions()`` removes from the project. Apps that
-declare extensions elsewhere override ``get_declared_extensions()`` to flatten
-their declarations into one ordered list. For example, Snapcraft can return the
-names declared in each app's ``apps.<app>.extensions``, in the order they first
-appear, and its extensions can check which apps declared them.
+key. Extensions can see the declarations while they're applied, and
+``apply_extensions()`` then removes them with
+``ExtensionService.discard_declared_extensions()`` so they don't reach the
+project model. Apps that declare extensions elsewhere override both
+``get_declared_extensions()``, to flatten their declarations into one ordered
+list, and ``discard_declared_extensions()``, to remove them. For example,
+Snapcraft can return the names declared in each app's ``apps.<app>.extensions``,
+in the order they first appear, and its extensions can check which apps declared
+them.
 
 Parts added by an extension are named ``<extension>.<part>``, as ``/`` isn't
 allowed in part names on newer bases. Apps that need another separator override

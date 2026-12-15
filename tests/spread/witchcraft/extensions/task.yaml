@@ -11,10 +11,7 @@ execute: |
   tar --extract --file extensions-1.0-platform-independent.witchcraft --directory output
 
   # The extension's new part ran.
-  if ! grep "bubbling" output/potion.txt; then
-    echo "The extension's part was not added."
-    exit 1
-  fi
+  MATCH "bubbling" < output/potion.txt
 
   # The extension's root and component snippets were applied.
   sed -i '/^craft-application-version:/d' output/metadata.yaml
