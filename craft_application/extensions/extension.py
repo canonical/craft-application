@@ -21,8 +21,6 @@ import abc
 import copy
 from typing import TYPE_CHECKING, Any, ClassVar, final
 
-import craft_platforms
-
 from craft_application import errors
 
 if TYPE_CHECKING:
@@ -121,7 +119,8 @@ class Extension(abc.ABC):
     def get_supported_bases() -> Sequence[str]:
         """Return the bases this extension supports.
 
-        :returns: The supported bases. An empty sequence means all bases.
+        :returns: The supported bases. Extensions must list every base they
+            support; an empty sequence means the extension supports no bases.
         """
 
     @staticmethod
@@ -169,40 +168,17 @@ class Extension(abc.ABC):
     def project_base(self) -> str | None:
         """The base that supported bases and experimental status are checked against.
 
-        This is the project's ``base``, never its ``build-base``, so an extension
-        that supports ``bare`` accepts a ``bare`` project.
+        This is the project's ``build-base`` if it has one, otherwise its ``base``.
+        For example, a project with ``base: bare`` and ``build-base: ubuntu@26.04``
+        is checked against ``ubuntu@26.04``. This is None if the project has
+        neither.
 
-        If the project doesn't declare a ``base``, as in Charmcraft projects with
-        multi-base platforms, this is the base of the platform being processed. It
-        comes from the platform's first ``build-for`` value, such as
-        ``ubuntu@26.04:amd64``, or from the platform's name if the platform has no
-        definition.
-
-        This is None if neither the project nor the platform declares a base.
+        Applications that choose their bases differently override this. For
+        example, an application whose projects declare their bases in
+        ``platforms`` can return the base of :attr:`platform`.
         """
-        base = self.yaml_data.get("base")
-        if base:
-            return str(base)
-
-        platforms = self.yaml_data.get("platforms")
-        if not self.platform or not isinstance(platforms, dict):
-            return None
-        if self.platform not in platforms:
-            return None
-        platform = platforms[self.platform]
-        build_for: Any = self.platform
-        if isinstance(platform, dict):
-            build_for = platform.get("build-for") or self.platform
-        if isinstance(build_for, list):
-            build_for = build_for[0] if build_for else None
-        if not isinstance(build_for, str):
-            return None
-        try:
-            distro_base, _ = craft_platforms.parse_base_and_architecture(build_for)
-        except ValueError:
-            # Invalid platforms are reported when the project is validated.
-            return None
-        return str(distro_base) if distro_base else None
+        base = self.yaml_data.get("build-base") or self.yaml_data.get("base")
+        return str(base) if base else None
 
     @property
     def _part_name_separator(self) -> str:
@@ -236,12 +212,13 @@ class Extension(abc.ABC):
         """
         base = self.project_base
         supported_bases = self.get_supported_bases()
-        # An empty list of supported bases means the extension supports all bases,
-        # and a project without a base has nothing to check.
-        if base is not None and supported_bases and base not in supported_bases:
+        # A project without a base has nothing to check.
+        if base is not None and base not in supported_bases:
             raise errors.ExtensionError(
                 f"Extension {self.extension_name!r} does not support base {base!r}.",
-                resolution=f"Supported bases are: {', '.join(sorted(supported_bases))}.",
+                resolution=f"Supported bases are: {', '.join(sorted(supported_bases))}."
+                if supported_bases
+                else "This extension doesn't support any bases.",
             )
 
         prefix = f"{self.extension_name}{self._part_name_separator}"

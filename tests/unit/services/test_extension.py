@@ -28,7 +28,7 @@ class _MinimalExtension(Extension):
 
     @staticmethod
     def get_supported_bases():
-        return ()
+        return ("ubuntu@22.04", "ubuntu@24.04")
 
     @staticmethod
     def is_experimental(base):
@@ -350,8 +350,8 @@ def test_experimental_without_config_service(extension_service, mocker):
         )
 
 
-def test_experimental_uses_base_not_build_base(extension_service, mocker):
-    """Like Rockcraft, ``is_experimental`` receives the project's ``base``."""
+def test_experimental_uses_build_base(extension_service, mocker):
+    """``is_experimental`` receives the project's build-base, if it has one."""
     spy = mocker.spy(_Experimental, "is_experimental")
     _register("experimental", _Experimental)
     mocker.patch.object(services.ConfigService, "get", return_value=True)
@@ -363,7 +363,7 @@ def test_experimental_uses_base_not_build_base(extension_service, mocker):
         platform=None,
     )
 
-    spy.assert_called_with("bare")
+    spy.assert_called_with("ubuntu@24.04")
 
 
 @pytest.mark.parametrize(
@@ -375,7 +375,11 @@ def test_experimental_uses_base_not_build_base(extension_service, mocker):
     ],
 )
 def test_experimental_skipped_without_base(extension_service, mocker, data, platform):
-    """Like Rockcraft, experimental status isn't checked without a base."""
+    """Like Rockcraft, experimental status isn't checked without a base.
+
+    Bases in platforms aren't used, as apps that need them override
+    ``Extension.project_base``.
+    """
     spy = mocker.spy(_Experimental, "is_experimental")
     _register("experimental", _Experimental)
     mocker.patch.object(services.ConfigService, "get", return_value=False)
@@ -388,25 +392,6 @@ def test_experimental_skipped_without_base(extension_service, mocker, data, plat
     )
 
     spy.assert_not_called()
-
-
-def test_experimental_uses_platform_base(extension_service, mocker):
-    """Without a ``base``, the base comes from the platform, as in Charmcraft."""
-    spy = mocker.spy(_Experimental, "is_experimental")
-    _register("experimental", _Experimental)
-    mocker.patch.object(services.ConfigService, "get", return_value=True)
-
-    _apply(
-        extension_service,
-        {
-            "extensions": ["experimental"],
-            "platforms": {"jammy": {"build-for": ["ubuntu@22.04:amd64"]}},
-        },
-        project_root=pathlib.Path(),
-        platform="jammy",
-    )
-
-    spy.assert_called_with("ubuntu@22.04")
 
 
 def test_experimental_enabled(extension_service, mocker, emitter):

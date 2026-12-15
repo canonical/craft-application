@@ -48,11 +48,15 @@ allowed in part names on newer bases. Apps that need another separator override
 ``Extension._part_name_separator``.
 
 An extension's supported bases and experimental status are checked against
-``Extension.project_base``. This is the project's ``base``, not its
-``build-base``, so an extension that supports ``bare`` can be used in a ``bare``
-project. If the project has no ``base``, it's the base of the platform being
-processed, such as ``ubuntu@26.04`` for a platform that builds for
-``ubuntu@26.04:amd64``. If there's no base at all, these checks are skipped.
+``Extension.project_base``. This is the project's ``build-base`` if it has one,
+otherwise its ``base``. For example, a project with ``base: bare`` and
+``build-base: ubuntu@26.04`` is checked against ``ubuntu@26.04``. If the project
+has neither, these checks are skipped. Extensions must list every base they
+support in ``get_supported_bases()``.
+
+This is deliberately minimal. Apps that choose their bases differently, such as
+from the project's platforms, override ``project_base`` in their own extension
+base class.
 
 Apps that use extensions should declare the ``extensions`` key in their own
 project model.

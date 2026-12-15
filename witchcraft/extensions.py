@@ -69,7 +69,7 @@ class PotionExtension(WitchcraftExtension):
     @staticmethod
     @override
     def get_supported_bases() -> Sequence[str]:
-        return ()
+        return ("ubuntu@22.04", "ubuntu@24.04", "ubuntu@26.04")
 
     @staticmethod
     @override

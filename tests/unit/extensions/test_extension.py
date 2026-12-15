@@ -169,7 +169,7 @@ class _Minimal(Extension):
 
     @staticmethod
     def get_supported_bases():
-        return ()
+        return ("ubuntu@24.04",)
 
     @staticmethod
     def is_experimental(base):
@@ -197,93 +197,73 @@ def test_validate_unsupported_base():
         _make({"base": "ubuntu@20.04"}).validate()
 
 
-def test_validate_checks_base_not_build_base():
-    """Like Rockcraft, supported bases are checked against ``base``."""
-    _make({"base": "ubuntu@24.04", "build-base": "ubuntu@22.04"}).validate()
+def test_validate_checks_build_base():
+    """Supported bases are checked against the build-base, if there is one."""
+    _make({"base": "ubuntu@20.04", "build-base": "ubuntu@24.04"}).validate()
+
+    with pytest.raises(errors.ExtensionError, match="'ubuntu@22.04'"):
+        _make({"base": "ubuntu@24.04", "build-base": "ubuntu@22.04"}).validate()
 
 
 def test_validate_bare_base():
-    class _Bare(_Ext):
+    """Like Rockcraft, a ``bare`` project is checked against its build-base."""
+    _make({"base": "bare", "build-base": "ubuntu@26.04"}).validate()
+
+    with pytest.raises(errors.ExtensionError, match="'ubuntu@20.04'"):
+        _make({"base": "bare", "build-base": "ubuntu@20.04"}).validate()
+
+
+def test_validate_no_supported_bases():
+    """An extension that lists no bases supports none of them."""
+
+    class _NoBases(_Ext):
         @staticmethod
         def get_supported_bases():
-            return ("bare", "ubuntu@24.04")
+            return ()
 
-    _make({"base": "bare", "build-base": "ubuntu@22.04"}, cls=_Bare).validate()
+    with pytest.raises(errors.ExtensionError, match="does not support base") as exc:
+        _make({"base": "ubuntu@24.04"}, cls=_NoBases).validate()
 
-
-def test_validate_unsupported_bare_base():
-    with pytest.raises(errors.ExtensionError, match="'bare'"):
-        _make({"base": "bare", "build-base": "ubuntu@24.04"}).validate()
+    assert exc.value.resolution == "This extension doesn't support any bases."
 
 
 @pytest.mark.parametrize(
-    ("yaml_data", "platform", "expected"),
+    ("yaml_data", "expected"),
     [
-        pytest.param({}, None, None, id="nothing"),
-        pytest.param({"base": "ubuntu@24.04"}, None, "ubuntu@24.04", id="base"),
+        pytest.param({}, None, id="nothing"),
+        pytest.param({"base": "ubuntu@24.04"}, "ubuntu@24.04", id="base"),
         pytest.param(
-            {"base": "bare", "build-base": "ubuntu@24.04"}, None, "bare", id="bare"
+            {"base": "bare", "build-base": "ubuntu@24.04"}, "ubuntu@24.04", id="bare"
         ),
         pytest.param(
-            {
-                "base": "ubuntu@24.04",
-                "platforms": {"p": {"build-for": ["ubuntu@22.04:amd64"]}},
-            },
-            "p",
-            "ubuntu@24.04",
-            id="base-wins",
-        ),
-        pytest.param(
-            {"platforms": {"p": {"build-for": ["ubuntu@22.04:amd64"]}}},
-            "p",
-            "ubuntu@22.04",
-            id="build-for",
-        ),
-        pytest.param(
-            {"platforms": {"p": {"build-for": "ubuntu@22.04:amd64"}}},
-            "p",
-            "ubuntu@22.04",
-            id="build-for-str",
-        ),
-        pytest.param(
-            {"platforms": {"ubuntu@26.04:riscv64": None}},
-            "ubuntu@26.04:riscv64",
+            {"base": "ubuntu@24.04", "build-base": "ubuntu@26.04"},
             "ubuntu@26.04",
-            id="shorthand",
+            id="build-base-wins",
         ),
-        pytest.param({"platforms": {"amd64": None}}, "amd64", None, id="arch-only"),
-        pytest.param(
-            {"platforms": {"p": {"build-for": ["amd64"]}}}, "p", None, id="no-base"
-        ),
+        pytest.param({"build-base": "ubuntu@24.04"}, "ubuntu@24.04", id="build-base"),
         pytest.param(
             {"platforms": {"p": {"build-for": ["ubuntu@22.04:amd64"]}}},
             None,
-            None,
-            id="no-platform",
+            id="platforms-ignored",
         ),
-        pytest.param(
-            {"platforms": {"p": {"build-for": ["ubuntu@22.04:amd64"]}}},
-            "other",
-            None,
-            id="unknown-platform",
-        ),
-        pytest.param({"platforms": {"p": {"build-for": []}}}, "p", None, id="empty"),
-        pytest.param(
-            {"platforms": {"p": {"build-for": ["nope"]}}}, "p", None, id="invalid"
-        ),
-        pytest.param({"platforms": ["p"]}, "p", None, id="invalid-platforms"),
     ],
 )
-def test_project_base(yaml_data, platform, expected):
-    assert _make(yaml_data, platform).project_base == expected
+def test_project_base(yaml_data, expected):
+    assert _make(yaml_data, "p").project_base == expected
 
 
-def test_validate_unsupported_platform_base():
-    """Without a ``base``, the platform's base must be supported."""
-    data = {"platforms": {"focal": {"build-for": ["ubuntu@20.04:amd64"]}}}
+def test_project_base_override():
+    """Apps can override how the base is chosen, such as from the platform."""
+
+    class _PlatformBase(_Ext):
+        @property
+        def project_base(self):
+            return self.yaml_data["platforms"][self.platform]["base"]
+
+    data = {"platforms": {"p": {"base": "ubuntu@20.04"}}}
 
     with pytest.raises(errors.ExtensionError, match="'ubuntu@20.04'"):
-        _make(data, "focal").validate()
+        _make(data, "p", cls=_PlatformBase).validate()
 
 
 def test_validate_bad_part_name():
