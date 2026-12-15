@@ -98,6 +98,7 @@ def test_verify_installed_missing(monkeypatch):
 
 
 def test_setup_tool(mocker):
+    mocker.patch.object(pkgproxy, "verify_installed")
     run = mocker.patch("subprocess.run")
 
     pkgproxy.setup_tool(project="testcraft")
@@ -108,6 +109,7 @@ def test_setup_tool(mocker):
 
 
 def test_setup_tool_addr(mocker):
+    mocker.patch.object(pkgproxy, "verify_installed")
     run = mocker.patch("subprocess.run")
 
     pkgproxy.setup_tool(project="testcraft", addr="10.0.0.1:3142")
@@ -123,6 +125,7 @@ def test_setup_tool_addr(mocker):
 
 
 def test_setup_tool_failure(mocker):
+    mocker.patch.object(pkgproxy, "verify_installed")
     mocker.patch(
         "subprocess.run",
         side_effect=subprocess.CalledProcessError(1, "pkgproxyctl"),
@@ -201,6 +204,7 @@ def test_set_and_clear_setup_marker(monkeypatch):
 
 
 def test_undo_tool(mocker):
+    mocker.patch.object(pkgproxy, "verify_installed")
     run = mocker.patch("subprocess.run")
 
     pkgproxy.undo_tool(project="testcraft")
@@ -212,6 +216,7 @@ def test_undo_tool(mocker):
 
 
 def test_undo_tool_failure(mocker):
+    mocker.patch.object(pkgproxy, "verify_installed")
     mocker.patch(
         "subprocess.run",
         side_effect=subprocess.CalledProcessError(1, "pkgproxyctl"),

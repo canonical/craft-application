@@ -3,6 +3,15 @@ summary: testcraft's configure hook syncs pkgproxy with the LXD project
 prepare: |
   # Install pkgproxy and wait for its stats API socket to appear.
   snap install pkgproxy
+  if [ -n "${http_proxy:-}" ]; then
+    # In some networks (e.g. CI) the internet is only reachable through a
+    # proxy; pkgproxy needs it configured for its own upstream fetches.
+    snap set pkgproxy \
+      http-proxy="${http_proxy}" \
+      https-proxy="${https_proxy}" \
+      no-proxy="${no_proxy:-}"
+    snap restart pkgproxy
+  fi
   for _ in $(seq 60); do
     if [ -S /var/snap/pkgproxy/common/stats.sock ]; then
       break
@@ -56,4 +65,8 @@ execute: |
 restore: |
   testcraft clean
   rm -f ./*.testcraft
+  # Unset the configuration before removing pkgproxy: the unset runs the
+  # configure hook, which undoes the LXD setup through pkgproxyctl, and
+  # other apps in this snap (e.g. partitioncraft) read the same config.
+  snap unset testcraft pkgproxy
   snap remove --purge pkgproxy

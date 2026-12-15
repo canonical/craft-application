@@ -1,8 +1,3 @@
-.. |app| replace:: Craft Application
-.. |app-command| replace:: <craft-app>
-.. |artifact| replace:: artifact
-.. |artifact-indefinite| replace:: an artifact
-
 Cache packages with pkgproxy
 ============================
 
@@ -10,9 +5,9 @@ pkgproxy is a systemwide package caching proxy that keeps a local copy of the
 apt packages, snaps, Go modules and LXD images your builds download, so the
 next download comes from disk instead of the internet.
 
-Compared to :doc:`reuse-packages-between-builds`, pkgproxy needs no dedicated
-cache container and caches more than apt, including the LXD build images
-themselves.
+Compared to the guide on reusing packages between builds, pkgproxy needs no
+dedicated cache container and caches more than apt, including the LXD build
+images themselves.
 
 Requirements
 ------------
