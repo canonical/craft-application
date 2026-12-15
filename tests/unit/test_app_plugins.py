@@ -112,8 +112,7 @@ def test_app_no_plugins(monkeypatch, app_metadata, fake_services, emitter):
     app = Application(app_metadata, fake_services)
     app._setup_logging()
     app._load_plugins()
-    with pytest.raises(AssertionError):
-        emitter.assert_debug("Loading app plugin .*", regex=True)
+    emitter.assert_no_debug("Loading app plugin .*", regex=True)
 
 
 @pytest.mark.usefixtures("fake_project_file")

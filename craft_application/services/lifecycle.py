@@ -173,6 +173,7 @@ class LifecycleService(base.AppService):
             )
             set_plugin_group(plugin_group)
         self._lcm = self._init_lifecycle_manager()
+        self._services.get("project").update_project_environment(self._lcm.project_info)
         callbacks.register_post_step(self.post_prime, step_list=[Step.PRIME])
         callbacks.register_configure_overlay(repositories.enable_overlay_eol)
 
@@ -205,6 +206,10 @@ class LifecycleService(base.AppService):
     def _validate_build_plan(self) -> None:
         """Validate that the build plan is usable for a lifecycle run."""
         build = self._build_info
+        host_arch = craft_platforms.DebianArchitecture.from_host()
+        if build.build_on != host_arch:
+            raise errors.IncompatibleBuildOnError(host_arch, build.build_on)
+
         host_base = craft_platforms.DistroBase.from_linux_distribution(
             distro.LinuxDistribution()
         )
@@ -276,6 +281,8 @@ class LifecycleService(base.AppService):
                 else []
             )
         )
+
+        self._manager_kwargs.setdefault("project_name", self._project.name)
 
         try:
             return LifecycleManager(
