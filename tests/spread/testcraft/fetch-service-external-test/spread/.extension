@@ -21,7 +21,12 @@ allocate)
   fi
   allocate_ci
   ;;
-discard | backend-prepare | backend-restore | backend-prepare-each | backend-restore-each)
+backend-restore)
+  # Spread still runs project restore in $PROJECT_PATH afterwards, so recreate it empty.
+  rm -Rf "$PROJECT_PATH"
+  mkdir -p "$PROJECT_PATH"
+  ;;
+discard | backend-prepare | backend-prepare-each | backend-restore-each)
   true
   ;;
 *)
