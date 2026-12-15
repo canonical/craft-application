@@ -56,7 +56,7 @@ def real_project_service(fake_services: ServiceFactory):
 def test_get_platforms_rejects_non_mapping(
     real_project_service: ProjectService, invalid_platforms: Any
 ):
-    real_project_service._load_raw_project = lambda: {"platforms": invalid_platforms}  # ty: ignore[invalid-assignment]
+    real_project_service._load_raw_project = lambda: {"platforms": invalid_platforms}
 
     with pytest.raises(CraftValidationError):
         real_project_service.get_platforms()
@@ -293,6 +293,26 @@ def test_get_platforms(
             {"all": None},
             r"input should be a valid dictionary.+'platforms.all'",
             id="invalid-short-name",
+        ),
+        pytest.param(
+            {"my-platform": "amd64"},
+            r"input should be a valid dictionary.+'platforms.my-platform'",
+            id="platform-is-string",
+        ),
+        pytest.param(
+            {"amd64": ["amd64"]},
+            r"input should be a valid dictionary.+'platforms.amd64'",
+            id="platform-is-list",
+        ),
+        pytest.param(
+            "amd64",
+            r"input should be a valid dictionary.+'platforms'",
+            id="platforms-is-string",
+        ),
+        pytest.param(
+            ["amd64"],
+            r"input should be a valid dictionary.+'platforms'",
+            id="platforms-is-list",
         ),
         pytest.param(
             {"ubuntu@26.04:riscv64": None},
