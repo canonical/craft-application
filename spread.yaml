@@ -156,8 +156,9 @@ backends:
       multipass exec "$instance_name" -- \
         sudo systemctl restart ssh
 
-      # Get the IP from the instance
-      ip=$(multipass info --format csv "$instance_name" | tail -1 | cut -d\, -f3)
+      # Get the IP from the instance. The column layout differs between
+      # multipass versions, so pick the field that looks like an IPv4 address.
+      ip=$(multipass info --format csv "$instance_name" | tail -1 | tr ',' '\n' | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$' | head -1)
       ADDRESS "$ip"
     discard: |
       instance_name=$(multipass list --format csv | grep $SPREAD_SYSTEM_ADDRESS | cut -f1 -d\,)

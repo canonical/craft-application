@@ -291,3 +291,14 @@ def test_get_all(
     for var, value in environment_variables.items():
         config_name = var.partition("_")[2].lower()
         assert str(config[config_name]) == value
+
+
+@pytest.mark.usefixtures("production_mode")
+def test_convert_type_native_values(fake_services):
+    """Non-string handler values (e.g. booleans from snapd) are converted."""
+    config = fake_services.config
+    assert config._convert_type(True, bool | str) is True  # noqa: FBT003
+    assert config._convert_type(False, bool | str) is False  # noqa: FBT003
+    assert config._convert_type("192.168.0.1:3142", bool | str) == "192.168.0.1:3142"
+    assert config._convert_type(True, bool) is True  # noqa: FBT003
+    assert config._convert_type("true", bool) is True

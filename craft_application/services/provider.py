@@ -38,7 +38,7 @@ from craft_providers.actions.snap_installer import Snap
 from craft_providers.lxd import LXDInstance, LXDProvider
 from craft_providers.multipass import MultipassProvider
 
-from craft_application import models, util
+from craft_application import models, pkgproxy, util
 from craft_application.errors import (
     InvalidUbuntuProStatusError,
     UbuntuProNotSupportedError,
@@ -92,6 +92,7 @@ class ProviderService(base.AppService):
         self.__provider_name: str | None = provider_name
         self._pack_state: models.PackState = models.PackState(artifacts=[])
         self._pro_services = pro_services
+        self._pkgproxy_applied = False
 
     @property
     def compatibility_tag(self) -> str:
@@ -547,6 +548,39 @@ class ProviderService(base.AppService):
             # Cache the current Pro services, for prior checks in reentrant calls.
             instance.pro_services = set(self._pro_services)
 
+    def _setup_pkgproxy(self) -> None:
+        """Sync the pkgproxy setup of the build environment's LXD project.
+
+        With the ``pkgproxy`` configuration item set, the project is pointed
+        at pkgproxy once per run, before any instance or base instance is
+        created. With the item unset, a setup previously applied by
+        craft-application is undone; setups applied by the user by hand are
+        left alone.
+        """
+        if self._pkgproxy_applied:
+            return
+
+        setting = self._services.get("config").get("pkgproxy")
+        project = self._app.name
+
+        if setting:
+            provider = self.get_provider(name=self.__provider_name)
+            if provider.name.lower() != "lxd":
+                raise CraftError(
+                    "pkgproxy is only supported with the LXD provider.",
+                    details=("Set the build environment to 'lxd' or unset 'pkgproxy'."),
+                )
+        elif (
+            getattr(self.get_provider(name=self.__provider_name), "name", "").lower()
+            != "lxd"
+        ):
+            # Nothing to undo on a non-LXD provider.
+            self._pkgproxy_applied = True
+            return
+
+        pkgproxy.sync_setup(project=project, setting=setting)
+        self._pkgproxy_applied = True
+
     def run_managed(
         self,
         build_info: craft_platforms.BuildInfo,
@@ -573,6 +607,16 @@ class ProviderService(base.AppService):
             enable_command_line=enable_fetch_service
         )
         emit.debug(f"active_fetch_service={active_fetch_service}")
+
+        if active_fetch_service:
+            # The fetch-service supersedes pkgproxy: it intercepts all the
+            # traffic pkgproxy would cache and is mandatory when active.
+            if self._services.get("config").get("pkgproxy"):
+                emit.progress(
+                    "pkgproxy is enabled, but superseded by the fetch-service."
+                )
+        else:
+            self._setup_pkgproxy()
 
         def prepare_instance(instance: craft_providers.Executor) -> None:
             emit.debug("Preparing instance")

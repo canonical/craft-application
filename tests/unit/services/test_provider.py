@@ -568,10 +568,11 @@ def test_forward_environment_variables(monkeypatch, provider_service, fake_servi
     provider_service.setup()
 
     # Exclude forwarded proxy variables from the host in this check.
-    del_vars = set()
-    for variable in provider_service.environment:
-        if variable.lower().endswith("proxy"):
-            del_vars.add(variable)
+    del_vars = {
+        variable
+        for variable in provider_service.environment
+        if variable.lower().removesuffix("_proxy") in {"http", "https", "no", "all"}
+    }
     for variable in del_vars:
         del provider_service.environment[variable]
 
@@ -1319,3 +1320,187 @@ def test_run_managed_git_build_root_sets_cwd(
         check=True,
         env=mock.ANY,
     )
+
+
+@pytest.fixture
+def mock_lxd_named_provider(mocker, provider_service):
+    """Mock get_provider() to return a provider named 'lxd'."""
+    fake = mock.Mock()
+    fake.name = "lxd"
+    return mocker.patch.object(provider_service, "get_provider", return_value=fake)
+
+
+@pytest.fixture
+def mock_pkgproxy(mocker):
+    """Mock out all pkgproxy interactions in the provider module."""
+    mocker.patch.object(provider.pkgproxy, "has_setup_marker", return_value=False)
+    mocker.patch.object(provider.pkgproxy, "check_local_daemon", return_value={})
+    mocker.patch.object(provider.pkgproxy, "check_remote_daemon", return_value={})
+    return mock.MagicMock(
+        has_setup_marker=mocker.patch.object(
+            provider.pkgproxy, "has_setup_marker", return_value=False
+        ),
+        check_local_daemon=mocker.patch.object(
+            provider.pkgproxy, "check_local_daemon", return_value={}
+        ),
+        check_remote_daemon=mocker.patch.object(
+            provider.pkgproxy, "check_remote_daemon", return_value={}
+        ),
+        setup_tool=mocker.patch.object(provider.pkgproxy, "setup_tool"),
+        set_setup_marker=mocker.patch.object(provider.pkgproxy, "set_setup_marker"),
+        undo_tool=mocker.patch.object(provider.pkgproxy, "undo_tool"),
+        clear_setup_marker=mocker.patch.object(provider.pkgproxy, "clear_setup_marker"),
+    )
+
+
+def test_setup_pkgproxy_disabled(
+    provider_service, mocker, mock_lxd_named_provider, mock_pkgproxy
+):
+    """pkgproxy is not touched when the config item is unset."""
+    provider_service._setup_pkgproxy()
+
+    mock_pkgproxy.check_local_daemon.assert_not_called()
+    mock_pkgproxy.check_remote_daemon.assert_not_called()
+    mock_pkgproxy.setup_tool.assert_not_called()
+    mock_pkgproxy.undo_tool.assert_not_called()
+
+
+def test_setup_pkgproxy_disabled_with_marker(
+    provider_service, mocker, mock_lxd_named_provider, mock_pkgproxy
+):
+    """A setup previously applied by craft is undone when pkgproxy is unset."""
+    mock_pkgproxy.has_setup_marker.return_value = True
+
+    provider_service._setup_pkgproxy()
+
+    mock_pkgproxy.check_local_daemon.assert_not_called()
+    mock_pkgproxy.setup_tool.assert_not_called()
+    mock_pkgproxy.undo_tool.assert_called_once_with(project="testcraft")
+    mock_pkgproxy.clear_setup_marker.assert_called_once_with(project="testcraft")
+
+
+def test_setup_pkgproxy_bool(
+    monkeypatch: pytest.MonkeyPatch,
+    provider_service,
+    mock_lxd_named_provider,
+    mock_pkgproxy,
+):
+    """A boolean pkgproxy config uses the local pkgproxy and default address."""
+    monkeypatch.setenv("TESTCRAFT_PKGPROXY", "true")
+
+    provider_service._setup_pkgproxy()
+
+    mock_pkgproxy.check_local_daemon.assert_called_once_with()
+    mock_pkgproxy.setup_tool.assert_called_once_with(project="testcraft", addr=None)
+    mock_pkgproxy.set_setup_marker.assert_called_once_with(project="testcraft")
+    mock_pkgproxy.undo_tool.assert_not_called()
+
+
+def test_setup_pkgproxy_bool_already_applied(
+    monkeypatch: pytest.MonkeyPatch,
+    provider_service,
+    mock_lxd_named_provider,
+    mock_pkgproxy,
+):
+    """The setup is not re-applied when a previous run already applied it."""
+    monkeypatch.setenv("TESTCRAFT_PKGPROXY", "true")
+    mock_pkgproxy.has_setup_marker.return_value = True
+
+    provider_service._setup_pkgproxy()
+
+    mock_pkgproxy.check_local_daemon.assert_not_called()
+    mock_pkgproxy.setup_tool.assert_not_called()
+    mock_pkgproxy.set_setup_marker.assert_not_called()
+
+
+def test_setup_pkgproxy_addr(
+    monkeypatch: pytest.MonkeyPatch,
+    provider_service,
+    mock_lxd_named_provider,
+    mock_pkgproxy,
+):
+    """A string pkgproxy config is used as the address of a remote pkgproxy."""
+    monkeypatch.setenv("TESTCRAFT_PKGPROXY", "10.0.0.1:3142")
+
+    provider_service._setup_pkgproxy()
+
+    mock_pkgproxy.check_local_daemon.assert_not_called()
+    mock_pkgproxy.check_remote_daemon.assert_called_once_with("10.0.0.1:3142")
+    mock_pkgproxy.setup_tool.assert_called_once_with(
+        project="testcraft", addr="10.0.0.1:3142"
+    )
+    mock_pkgproxy.set_setup_marker.assert_called_once_with(project="testcraft")
+
+
+def test_setup_pkgproxy_not_lxd(
+    monkeypatch: pytest.MonkeyPatch,
+    provider_service,
+    mocker,
+    mock_pkgproxy,
+):
+    """Error when pkgproxy is enabled with a non-LXD provider."""
+    monkeypatch.setenv("TESTCRAFT_PKGPROXY", "true")
+    fake = mock.Mock()
+    fake.name = "multipass"
+    mocker.patch.object(provider_service, "get_provider", return_value=fake)
+
+    with pytest.raises(errors.CraftError, match="only supported with the LXD provider"):
+        provider_service._setup_pkgproxy()
+
+    mock_pkgproxy.setup_tool.assert_not_called()
+
+
+def test_setup_pkgproxy_not_lxd_disabled(
+    provider_service,
+    mocker,
+    mock_pkgproxy,
+):
+    """A non-LXD provider never touches pkgproxy state."""
+    fake = mock.Mock()
+    fake.name = "multipass"
+    mocker.patch.object(provider_service, "get_provider", return_value=fake)
+    has_marker = mocker.patch.object(provider.pkgproxy, "has_setup_marker")
+
+    provider_service._setup_pkgproxy()
+
+    has_marker.assert_not_called()
+
+
+def test_setup_pkgproxy_runs_once(
+    monkeypatch: pytest.MonkeyPatch,
+    provider_service,
+    mock_lxd_named_provider,
+    mock_pkgproxy,
+):
+    """The pkgproxy setup is applied only once per run."""
+    monkeypatch.setenv("TESTCRAFT_PKGPROXY", "true")
+
+    provider_service._setup_pkgproxy()
+    provider_service._setup_pkgproxy()
+
+    mock_pkgproxy.setup_tool.assert_called_once()
+    mock_pkgproxy.has_setup_marker.assert_called_once()
+
+
+def test_run_managed_pkgproxy_superseded_by_fetch(
+    monkeypatch: pytest.MonkeyPatch,
+    provider_service: provider.ProviderService,
+    fake_services: ServiceFactory,
+    fake_build_info: craft_platforms.BuildInfo,
+    mocker,
+):
+    """The fetch-service supersedes pkgproxy in managed runs."""
+    monkeypatch.setenv("TESTCRAFT_PKGPROXY", "true")
+    mock_fetch = mock.MagicMock()
+    fake_services.register("fetch", mock.Mock(return_value=mock_fetch))
+    fake_services.get_class("fetch").is_active.return_value = True  # ty: ignore[missing-attribute]
+    fake = mock.Mock()
+    fake.name = "lxd"
+    mocker.patch.object(provider_service, "get_provider", return_value=fake)
+    mocker.patch.object(provider_service, "instance")
+    setup_tool = mocker.patch.object(provider.pkgproxy, "setup_tool")
+    monkeypatch.setattr("sys.argv", ["[unused]", "pack"])
+
+    provider_service.run_managed(fake_build_info, enable_fetch_service=True)
+
+    setup_tool.assert_not_called()
