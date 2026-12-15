@@ -15,7 +15,7 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Utilities to interact with pkgproxy.
 
-pkgproxy (https://pkgproxy.org) is a systemwide package caching proxy. The
+pkgproxy (https://zygoon.pl/pkgproxy/) is a systemwide package caching proxy. The
 integration works by asking pkgproxy's ``pkgproxyctl`` tool to point the
 build environment's LXD project at the proxy, in the same way a user would
 set it up by hand with ``pkgproxyctl setup <tool> -project <project>``.
