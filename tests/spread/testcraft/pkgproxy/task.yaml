@@ -1,8 +1,10 @@
 summary: testcraft's configure hook syncs pkgproxy with the LXD project
 
 prepare: |
-  # Install pkgproxy and wait for its stats API socket to appear.
-  snap install pkgproxy
+  # Use the edge build: it carries the snap device registration relay, which
+  # freshly created containers need to register with the store through
+  # pkgproxy (stable 0.12.3 fails that with 403).
+  snap install pkgproxy --channel=latest/edge
   if [ -n "${http_proxy:-}" ]; then
     # In some networks (e.g. CI) the internet is only reachable through a
     # proxy; pkgproxy needs it configured for its own upstream fetches.
@@ -69,4 +71,14 @@ restore: |
   # configure hook, which undoes the LXD setup through pkgproxyctl, and
   # other apps in this snap (e.g. partitioncraft) read the same config.
   snap unset testcraft pkgproxy
+  # Remove any instances left behind, including base instances: this task
+  # shares the LXD project with every other testcraft task on this system,
+  # and a base instance left mid-setup breaks them with "not setup".
+  for inst in $(lxc list --project testcraft --format csv -c n 2>/dev/null); do
+    lxc delete --project testcraft -f "$inst" || true
+  done
   snap remove --purge pkgproxy
+
+debug: |
+  echo "pkgproxy daemon log (tail):"
+  tail -40 /var/snap/pkgproxy/common/pkgproxy.log 2>/dev/null || true
