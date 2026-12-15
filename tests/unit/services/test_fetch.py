@@ -32,7 +32,7 @@ import textwrap
 from datetime import datetime
 from typing import Any
 from unittest import mock
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock
 
 import craft_platforms
 import craft_providers
@@ -271,9 +271,10 @@ def test_warning_experimental(mocker, fetch_service, run_on_host, emitter, tmp_p
         "Warning: the fetch-service integration is experimental. "
         f"Logging output to {str(logpath)!r}."
     )
-    warning_emitted = call("message", warning) in emitter.interactions
-
-    assert warning_emitted == run_on_host
+    if run_on_host:
+        emitter.assert_message(warning)
+    else:
+        emitter.assert_no_message(warning)
 
 
 def test_setup_managed(mocker, fetch_service):
