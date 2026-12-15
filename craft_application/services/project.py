@@ -224,6 +224,9 @@ class ProjectService(base.AppService):
     @staticmethod
     def _vectorise_platforms(platforms: dict[str, Any]) -> None:
         """Vectorise the platforms dictionary in place."""
+        # Leave a non-mapping platforms value for validation to reject.
+        if not isinstance(platforms, dict):
+            return
         for name, data in platforms.items():
             if data is None:
                 try:
@@ -236,6 +239,9 @@ class ProjectService(base.AppService):
                     "build-on": [name],
                     "build-for": [name],
                 }
+                continue
+            # Leave anything else that isn't a mapping for validation to reject.
+            if not isinstance(data, dict):
                 continue
             # Non-vector versions of architectures. These are accepted,
             # but are not included in the schema.
@@ -256,11 +262,15 @@ class ProjectService(base.AppService):
         cls, platforms: dict[str, craft_platforms.PlatformDict]
     ) -> dict[str, craft_platforms.PlatformDict]:
         """Validate that the given platforms value is valid."""
-        if platforms:
-            cls._vectorise_platforms(platforms)
         platforms_project_adapter = pydantic.TypeAdapter(
             dict[Literal["platforms"], dict[str, Platform]],
         )
+        # Validate the outer type before vectorising shorthand entries.
+        # Invalid inputs should raise ValidationError, not AttributeError.
+        if not isinstance(platforms, dict):
+            platforms_project_adapter.validate_python({"platforms": platforms})
+        if platforms:
+            cls._vectorise_platforms(platforms)
         return platforms_project_adapter.dump_python(
             platforms_project_adapter.validate_python({"platforms": platforms}),
             mode="json",
