@@ -203,30 +203,34 @@ class PartsLifecycleError(CraftError):
 class SecretsCommandError(CraftError):
     """Error when rendering a build-secret."""
 
-    def __init__(self, host_directive: str, error_message: str) -> None:
+    def __init__(
+        self, host_directive: str, error_message: str, *, doc_slug: str | None = None
+    ) -> None:
         message = f'Error when processing secret "{host_directive}"'
         details = f"Command output: {error_message}"
-        super().__init__(message=message, details=details)
+        super().__init__(message=message, details=details, doc_slug=doc_slug)
 
 
 class SecretsFieldError(CraftError):
     """Error when using a build-secret in a disallowed field."""
 
-    def __init__(self, host_directive: str, field_name: str) -> None:
+    def __init__(
+        self, host_directive: str, field_name: str, *, doc_slug: str | None = None
+    ) -> None:
         message = (
             f'Build secret "{host_directive}" is not allowed on field "{field_name}"'
         )
-        super().__init__(message=message)
+        super().__init__(message=message, doc_slug=doc_slug)
 
 
 class SecretsManagedError(CraftError):
     """A secret value was not found while in managed mode."""
 
-    def __init__(self, host_directive: str) -> None:
+    def __init__(self, host_directive: str, *, doc_slug: str | None = None) -> None:
         message = (
             f'Build secret "{host_directive}" was not found in the managed environment.'
         )
-        super().__init__(message=message)
+        super().__init__(message=message, doc_slug=doc_slug)
 
 
 class PlatformDefinitionError(CraftError):
@@ -236,12 +240,18 @@ class PlatformDefinitionError(CraftError):
 class InvalidPlatformError(PlatformDefinitionError):
     """The selected build plan platform is invalid."""
 
-    def __init__(self, platform: str, all_platforms: Sequence[str]) -> None:
+    def __init__(
+        self,
+        platform: str,
+        all_platforms: Sequence[str],
+        *,
+        doc_slug: str | None = None,
+    ) -> None:
         message = f"Platform {platform!r} not found in the project definition."
         platforms_str = ", ".join(repr(platform) for platform in all_platforms)
         details = f"Valid platforms are: {platforms_str}."
 
-        super().__init__(message=message, details=details)
+        super().__init__(message=message, details=details, doc_slug=doc_slug)
 
 
 class ArchitectureNotInPlatformError(PlatformDefinitionError):
@@ -269,14 +279,14 @@ class ArchitectureNotInPlatformError(PlatformDefinitionError):
 class EmptyBuildPlanError(CraftError):
     """The build plan filtered out all possible builds."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, doc_slug: str | None = None) -> None:
         message = "No build matches the current execution environment."
         resolution = (
             "Check the project's 'platforms' declaration, and the "
             "'--platform' and '--build-for' parameters."
         )
 
-        super().__init__(message=message, resolution=resolution)
+        super().__init__(message=message, resolution=resolution, doc_slug=doc_slug)
 
 
 class MultipleBuildsError(CraftError):
@@ -285,6 +295,8 @@ class MultipleBuildsError(CraftError):
     def __init__(
         self,
         matching_builds: Sequence[craft_platforms.BuildInfo] | None = None,
+        *,
+        doc_slug: str | None = None,
     ) -> None:
         message = "Multiple builds match the current platform"
         if matching_builds:
@@ -295,7 +307,7 @@ class MultipleBuildsError(CraftError):
         message += "."
         resolution = 'Check the "--platform" and "--build-for" parameters.'
 
-        super().__init__(message=message, resolution=resolution)
+        super().__init__(message=message, resolution=resolution, doc_slug=doc_slug)
 
 
 class IncompatibleBaseError(CraftError):
@@ -307,6 +319,7 @@ class IncompatibleBaseError(CraftError):
         build_base: craft_platforms.DistroBase | bases.BaseName,
         *,
         artifact_type: str = "artifact",
+        doc_slug: str | None = None,
     ) -> None:
         if isinstance(host_base, bases.BaseName):
             host_base = craft_platforms.DistroBase(
@@ -331,7 +344,11 @@ class IncompatibleBaseError(CraftError):
         retcode = os.EX_CONFIG
 
         super().__init__(
-            message=message, details=details, resolution=resolution, retcode=retcode
+            message=message,
+            details=details,
+            resolution=resolution,
+            retcode=retcode,
+            doc_slug=doc_slug,
         )
 
 
@@ -342,6 +359,8 @@ class IncompatibleBuildOnError(CraftError):
         self,
         host_arch: craft_platforms.DebianArchitecture,
         build_on: craft_platforms.DebianArchitecture,
+        *,
+        doc_slug: str | None = None,
     ) -> None:
         message = (
             f"Builds for architecture {build_on!r} cannot be performed on this "
@@ -353,16 +372,19 @@ class IncompatibleBuildOnError(CraftError):
             message=message,
             resolution=resolution,
             retcode=os.EX_CONFIG,
+            doc_slug=doc_slug,
         )
 
 
 class InvalidParameterError(CraftError):
     """Invalid parameter or environment variable."""
 
-    def __init__(self, parameter: str, value: str) -> None:
+    def __init__(
+        self, parameter: str, value: str, *, doc_slug: str | None = None
+    ) -> None:
         message = f"Value '{value}' is invalid for parameter {parameter!r}."
 
-        super().__init__(message=message)
+        super().__init__(message=message, doc_slug=doc_slug)
 
 
 class RemoteBuildError(CraftError):
@@ -437,36 +459,38 @@ class UbuntuProNotSupportedError(UbuntuProError):
 class UbuntuProClientNotFoundError(UbuntuProApiError):
     """Raised when Ubuntu Pro client was not found on the system."""
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, *, doc_slug: str | None = None) -> None:
         message = f"The Ubuntu Pro client was not found on the system at '{path}'"
 
-        super().__init__(message=message)
+        super().__init__(message=message, doc_slug=doc_slug)
 
 
 class UbuntuProDetachedError(InvalidUbuntuProStateError):
     """Raised when Ubuntu Pro is not attached, but Pro services were requested."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, doc_slug: str | None = None) -> None:
         message = "Ubuntu Pro is requested, but was found detached."
         resolution = "Attach Ubuntu Pro to continue. See 'pro' command for details."
 
-        super().__init__(message=message, resolution=resolution)
+        super().__init__(message=message, resolution=resolution, doc_slug=doc_slug)
 
 
 class UbuntuProAttachedError(InvalidUbuntuProStateError):
     """Raised when Ubuntu Pro is attached, but Pro services were not requested."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, doc_slug: str | None = None) -> None:
         message = "Ubuntu Pro is not requested, but was found attached."
         resolution = "Detach Ubuntu Pro to continue. See 'pro' command for details."
 
-        super().__init__(message=message, resolution=resolution)
+        super().__init__(message=message, resolution=resolution, doc_slug=doc_slug)
 
 
 class InvalidUbuntuProServiceError(InvalidUbuntuProStateError):
     """Raised when the requested Ubuntu Pro service is not supported or invalid."""
 
-    def __init__(self, invalid_services: set[str] | None) -> None:
+    def __init__(
+        self, invalid_services: set[str] | None, *, doc_slug: str | None = None
+    ) -> None:
         invalid_services_str = ", ".join(sorted(invalid_services or set()))
 
         message = "Invalid Ubuntu Pro Services were requested."
@@ -477,17 +501,19 @@ class InvalidUbuntuProServiceError(InvalidUbuntuProStateError):
             "See '--pro' argument details for supported services."
         )
 
-        super().__init__(message=message, resolution=resolution)
+        super().__init__(message=message, resolution=resolution, doc_slug=doc_slug)
 
 
 class InvalidUbuntuProBaseError(InvalidUbuntuProStateError):
     """Raised when the requested base, (or build_base) do not support Ubuntu Pro Builds."""
 
-    def __init__(self, base_type: str, base_name: str) -> None:
+    def __init__(
+        self, base_type: str, base_name: str, *, doc_slug: str | None = None
+    ) -> None:
         message = f"Ubuntu Pro builds are not supported on {base_name!r} {base_type}."
         resolution = f"Remove '--pro' argument or set {base_type} to a supported base."
 
-        super().__init__(message=message, resolution=resolution)
+        super().__init__(message=message, resolution=resolution, doc_slug=doc_slug)
 
 
 class InvalidUbuntuProStatusError(InvalidUbuntuProStateError):
@@ -497,6 +523,8 @@ class InvalidUbuntuProStatusError(InvalidUbuntuProStateError):
         self,
         requested_services: set[str] | None,
         available_services: set[str] | None,
+        *,
+        doc_slug: str | None = None,
     ) -> None:
         requested_services_set = requested_services or set()
         available_services_set = available_services or set()
@@ -536,7 +564,10 @@ class InvalidUbuntuProStatusError(InvalidUbuntuProStateError):
                 )
 
         super().__init__(
-            message=message, details=details or None, resolution=resolution
+            message=message,
+            details=details or None,
+            resolution=resolution,
+            doc_slug=doc_slug,
         )
 
 

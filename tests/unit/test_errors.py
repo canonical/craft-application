@@ -15,20 +15,35 @@
 # with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Tests for error classes."""
 
+import pathlib
 import textwrap
 
 import craft_parts
+import craft_platforms
 import pydantic
 import pytest
 import pytest_check
 import yaml
 from craft_application.errors import (
+    ArchitectureNotInPlatformError,
     CancelFailedError,
     CraftValidationError,
+    EmptyBuildPlanError,
+    IncompatibleBaseError,
+    IncompatibleBuildOnError,
+    InvalidParameterError,
+    InvalidPlatformError,
     InvalidUbuntuProBaseError,
     InvalidUbuntuProServiceError,
     InvalidUbuntuProStatusError,
+    MultipleBuildsError,
     PartsLifecycleError,
+    ProjectDirectoryMissingError,
+    ProjectDirectoryTypeError,
+    ProjectFileInvalidError,
+    SecretsCommandError,
+    SecretsFieldError,
+    SecretsManagedError,
     UbuntuProAttachedError,
     UbuntuProClientNotFoundError,
     UbuntuProDetachedError,
@@ -421,3 +436,50 @@ def test_cancel_failed_error_doc_slug():
     assert str(err) == "Build could not be cancelled."
     assert err.details == "build-1"
     assert err.doc_slug == "/reference/remote-build"
+
+
+@pytest.mark.parametrize(
+    ("error_class", "args"),
+    [
+        pytest.param(ProjectDirectoryMissingError, (pathlib.Path("dir"),)),
+        pytest.param(ProjectDirectoryTypeError, (pathlib.Path("dir"),)),
+        pytest.param(ProjectFileInvalidError, ([],)),
+        pytest.param(SecretsCommandError, ("$(HOST_SECRET:echo)", "output")),
+        pytest.param(SecretsFieldError, ("$(HOST_SECRET:echo)", "field")),
+        pytest.param(SecretsManagedError, ("$(HOST_SECRET:echo)",)),
+        pytest.param(InvalidPlatformError, ("platform", ["other"])),
+        pytest.param(
+            ArchitectureNotInPlatformError,
+            ("build-for", "riscv64", "platform", ["amd64"]),
+        ),
+        pytest.param(EmptyBuildPlanError, ()),
+        pytest.param(MultipleBuildsError, ()),
+        pytest.param(
+            IncompatibleBaseError,
+            (
+                craft_platforms.DistroBase("ubuntu", "22.04"),
+                craft_platforms.DistroBase("ubuntu", "24.04"),
+            ),
+        ),
+        pytest.param(
+            IncompatibleBuildOnError,
+            (
+                craft_platforms.DebianArchitecture.AMD64,
+                craft_platforms.DebianArchitecture.RISCV64,
+            ),
+        ),
+        pytest.param(InvalidParameterError, ("parameter", "value")),
+        pytest.param(CancelFailedError, (["build"],)),
+        pytest.param(UbuntuProClientNotFoundError, ("/usr/bin/pro",)),
+        pytest.param(UbuntuProDetachedError, ()),
+        pytest.param(UbuntuProAttachedError, ()),
+        pytest.param(InvalidUbuntuProServiceError, ({"service"},)),
+        pytest.param(InvalidUbuntuProBaseError, ("base", "ubuntu@20.04")),
+        pytest.param(InvalidUbuntuProStatusError, ({"esm-apps"}, None)),
+    ],
+    ids=lambda value: value.__name__ if isinstance(value, type) else "",
+)
+def test_error_doc_slug(error_class, args):
+    error = error_class(*args, doc_slug="reference/errors")
+
+    assert error.doc_slug == "/reference/errors"

@@ -33,3 +33,17 @@ def test_unsupported_architecture_error():
         "'amd64' and 'arm64'."
     )
     assert error.resolution == "Remove them from the architecture list and try again."
+
+
+def test_remote_build_git_error_doc_slug():
+    error = errors.RemoteBuildGitError(message="failed", doc_slug="reference/git")
+
+    assert error.doc_slug == "/reference/git"
+
+
+def test_unsupported_architecture_error_doc_slug():
+    error = errors.UnsupportedArchitectureError(
+        architectures=["riscv64"], doc_slug="reference/remote-build"
+    )
+
+    assert error.doc_slug == "/reference/remote-build"
