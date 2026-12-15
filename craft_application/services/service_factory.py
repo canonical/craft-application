@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from craft_application.application import AppMetadata
     from craft_application.services.buildplan import BuildPlanService
     from craft_application.services.project import ProjectService
+    from craft_application.services.sourcestore import SourceStoreService
 
 _DEFAULT_SERVICES = {
     "build_plan": "BuildPlanService",
@@ -89,6 +90,7 @@ class ServiceFactory:
         state: services.StateService
         testing: services.TestingService
         linter: services.LinterService
+        source_store: SourceStoreService
 
     def __init__(self, app: AppMetadata) -> None:
         self.app = app
@@ -222,6 +224,11 @@ class ServiceFactory:
     ) -> type[services.LinterService]: ...
     @overload
     @classmethod
+    def get_class(
+        cls, name: Literal["source_store", "SourceStoreService", "SourceStoreClass"]
+    ) -> type[SourceStoreService]: ...
+    @overload
+    @classmethod
     def get_class(cls, name: str) -> type[services.AppService]: ...
     @classmethod
     def get_class(cls, name: str) -> type[services.AppService]:
@@ -273,6 +280,8 @@ class ServiceFactory:
     def get(self, service: Literal["testing"]) -> services.TestingService: ...
     @overload
     def get(self, service: Literal["linter"]) -> services.LinterService: ...
+    @overload
+    def get(self, service: Literal["source_store"]) -> SourceStoreService: ...
     @overload
     def get(self, service: str) -> services.AppService: ...
     def get(self, service: str) -> services.AppService:

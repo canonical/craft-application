@@ -23,6 +23,7 @@ import pytest
 import pytest_check
 import yaml
 from craft_application.errors import (
+    CancelFailedError,
     CraftValidationError,
     InvalidUbuntuProBaseError,
     InvalidUbuntuProServiceError,
@@ -412,3 +413,11 @@ def test_invalid_ubuntu_pro_status_error_details(
     err = InvalidUbuntuProStatusError(requested, available)
 
     assert err.details == expected_details
+
+
+def test_cancel_failed_error_doc_slug():
+    err = CancelFailedError(["build-1"], doc_slug="reference/remote-build")
+
+    assert str(err) == "Build could not be cancelled."
+    assert err.details == "build-1"
+    assert err.doc_slug == "/reference/remote-build"

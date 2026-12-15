@@ -21,6 +21,7 @@ from .init import InitCommand
 from .lifecycle import get_lifecycle_command_group, LifecycleCommand, TestCommand
 from .other import get_other_command_group
 from .remote import RemoteBuild  # Not part of the default commands.
+from .source_store import get_source_store_commands  # Not part of the default commands.
 
 __all__ = [
     "AppCommand",
@@ -32,4 +33,5 @@ __all__ = [
     "TestCommand",
     "get_lifecycle_command_group",
     "get_other_command_group",
+    "get_source_store_commands",
 ]
