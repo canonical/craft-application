@@ -15,6 +15,17 @@ Changelog
 
     For a complete list of commits, check out the `1.2.3`_ release on GitHub.
 
+7.5.3 (unreleased)
+------------------
+
+Bug fixes
+=========
+
+- Remote builds no longer crash with a ``MissingSchema`` error when fetching logs
+  for builds that were cancelled before producing a log.
+
+For a complete list of commits, check out the `7.5.3`_ release on GitHub.
+
 7.5.2 (2026-12-09)
 ------------------
 
@@ -1538,3 +1549,4 @@ For a complete list of commits, check out the `2.7.0`_ release on GitHub.
 .. _7.5.0: https://github.com/canonical/craft-application/releases/tag/7.5.0
 .. _7.5.1: https://github.com/canonical/craft-application/releases/tag/7.5.1
 .. _7.5.2: https://github.com/canonical/craft-application/releases/tag/7.5.2
+.. _7.5.3: https://github.com/canonical/craft-application/releases/tag/7.5.3
