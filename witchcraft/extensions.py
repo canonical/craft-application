@@ -69,7 +69,14 @@ class PotionExtension(WitchcraftExtension):
     @staticmethod
     @override
     def get_supported_bases() -> Sequence[str]:
-        return ("ubuntu@22.04", "ubuntu@24.04", "ubuntu@26.04")
+        # Every base the spread tests run on.
+        return (
+            "ubuntu@20.04",
+            "ubuntu@22.04",
+            "ubuntu@24.04",
+            "ubuntu@26.04",
+            "ubuntu@26.10",
+        )
 
     @staticmethod
     @override
