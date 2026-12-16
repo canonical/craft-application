@@ -706,6 +706,8 @@ def test_invalid_part_error(basic_project_dict):
     [
         pytest.param({}, id="unchanged"),
         pytest.param({"base": "bare", "build-base": "ubuntu@24.04"}, id="bare-base"),
+        pytest.param({"adopt-info": "my-part"}, id="adopt-info-existing-part"),
+        pytest.param({"adopt-info": None}, id="adopt-info-unset"),
     ],
 )
 def test_project_variants_validate_success(basic_project_dict, updates):
@@ -721,7 +723,17 @@ def test_project_variants_validate_success(basic_project_dict, updates):
             {"base": "bare"},
             "A build-base is required if base is 'bare'",
             id="bare-base",
-        )
+        ),
+        pytest.param(
+            {"adopt-info": "other-part"},
+            "'adopt-info' refers to part 'other-part', which isn't defined in 'parts'",
+            id="adopt-info-unknown-part",
+        ),
+        pytest.param(
+            {"parts": {}, "adopt-info": "my-part"},
+            "'adopt-info' refers to part 'my-part', which isn't defined in 'parts'",
+            id="adopt-info-no-parts",
+        ),
     ],
 )
 def test_project_variants_validate_error(basic_project_dict, updates, match):
@@ -729,3 +741,28 @@ def test_project_variants_validate_error(basic_project_dict, updates, match):
 
     with pytest.raises(pydantic.ValidationError, match=match):
         Project.model_validate(basic_project_dict)
+
+
+def test_adopt_info_unknown_part_yaml_error(basic_project_dict):
+    basic_project_dict["adopt-info"] = "other-part"
+
+    with pytest.raises(
+        CraftValidationError, match=r"'adopt-info' refers to part 'other-part'"
+    ):
+        Project.from_yaml_data(basic_project_dict, filepath=pathlib.Path("bla.yaml"))
+
+
+def test_adopt_info_validated_on_assignment(basic_project):
+    basic_project.adopt_info = "my-part"
+
+    with pytest.raises(pydantic.ValidationError, match="'adopt-info' refers to part"):
+        basic_project.adopt_info = "other-part"
+
+
+def test_adopt_info_json_schema_description():
+    schema = Project.model_json_schema(by_alias=True)
+
+    assert (
+        "must be the name of a part"
+        in schema["properties"]["adopt-info"]["description"]
+    )
