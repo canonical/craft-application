@@ -1171,6 +1171,9 @@ def test_test_run(
         mock_services.get("build_plan").plan()[0],
         enable_fetch_service=bool(fetch_service_policy),
     )
+    mock_services.get("testing").check_spread_extension.assert_called_once_with(
+        pathlib.Path.cwd()
+    )
     mock_services.get("testing").test.assert_called_once_with(
         pathlib.Path.cwd(),
         pack_state=mock.ANY,

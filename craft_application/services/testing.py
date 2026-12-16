@@ -113,6 +113,7 @@ class TestingService(base.AppService):
         :param shell_after: Whether to shell into the spread test instance after the test runs.
         :param debug: Whether to shell into the spread test instance if the test fails.
         """
+        self.check_spread_extension(project_path)
         with tempfile.TemporaryDirectory(
             prefix=".craft-spread-",
             dir=project_path,
@@ -128,6 +129,30 @@ class TestingService(base.AppService):
                 shell=shell,
                 shell_after=shell_after,
                 debug=debug,
+            )
+
+    def check_spread_extension(self, project_path: pathlib.Path) -> None:
+        """Check that the project's spread extension script can be run.
+
+        Spread runs ``spread/.extension`` to prepare, allocate and discard the
+        test instances. If it isn't executable, spread only reports that the
+        backend printed no address and keeps retrying.
+
+        :param project_path: The path to the project directory.
+        :raises CraftError: if ``spread/.extension`` exists but isn't executable.
+        """
+        extension = project_path / "spread" / ".extension"
+        try:
+            is_file = extension.is_file()
+        except OSError:
+            # Spread reports what keeps it from reading the directory.
+            return
+        if is_file and not os.access(extension, os.X_OK):
+            raise CraftError(
+                "The spread extension 'spread/.extension' is not executable.",
+                resolution="Make it executable, for example with 'chmod +x spread/.extension'.",
+                reportable=False,
+                retcode=os.EX_CONFIG,
             )
 
     def parse_test_config(self) -> models.CraftTestYaml:

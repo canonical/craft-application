@@ -35,6 +35,9 @@ Bug fixes
   validation error instead of an internal error.
 - ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
   a ``docs_url``.
+- The ``test`` command now stops before packing with a clear error when
+  ``spread/.extension`` isn't executable, instead of letting Spread fail to allocate
+  the test instance.
 
 Documentation
 =============

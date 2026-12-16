@@ -16,6 +16,7 @@
 """Unit tests for the TestingService."""
 
 import dataclasses
+import os
 import pathlib
 import stat
 import textwrap
@@ -246,6 +247,54 @@ def test_get_app_spread_executable_error(
         CraftError, match="Internal error: cannot find a 'craft.spread' executable."
     ):
         testing_service._get_spread_executable()
+
+
+@pytest.mark.parametrize(
+    ("mode", "raises"),
+    [(0o644, True), (0o600, True), (0o755, False), (0o700, False)],
+)
+def test_check_spread_extension(tmp_path, testing_service, mode, raises):
+    extension = tmp_path / "spread" / ".extension"
+    extension.parent.mkdir()
+    extension.write_text("#!/bin/sh\n")
+    extension.chmod(mode)
+
+    if raises:
+        with pytest.raises(
+            CraftError, match=r"'spread/\.extension' is not executable"
+        ) as exc_info:
+            testing_service.check_spread_extension(tmp_path)
+        assert exc_info.value.resolution == (
+            "Make it executable, for example with 'chmod +x spread/.extension'."
+        )
+        assert exc_info.value.retcode == os.EX_CONFIG
+    else:
+        testing_service.check_spread_extension(tmp_path)
+
+
+def test_check_spread_extension_without_extension(tmp_path, testing_service):
+    testing_service.check_spread_extension(tmp_path)
+
+
+def test_check_spread_extension_unreadable_directory(tmp_path, testing_service, mocker):
+    mocker.patch.object(pathlib.Path, "is_file", side_effect=PermissionError())
+
+    testing_service.check_spread_extension(tmp_path)
+
+
+def test_test_checks_spread_extension_first(tmp_path, testing_service, mocker):
+    extension = tmp_path / "spread" / ".extension"
+    extension.parent.mkdir()
+    extension.write_text("#!/bin/sh\n")
+    extension.chmod(0o644)
+    process = mocker.patch.object(testing_service, "process_spread_yaml")
+    run = mocker.patch.object(testing_service, "run_spread")
+
+    with pytest.raises(CraftError, match="is not executable"):
+        testing_service.test(tmp_path, models.PackState(artifacts=[]))
+
+    process.assert_not_called()
+    run.assert_not_called()
 
 
 def test_process_without_spread_file(new_dir, testing_service):
