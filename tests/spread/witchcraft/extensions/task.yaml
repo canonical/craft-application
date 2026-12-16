@@ -5,6 +5,13 @@ prepare: |
   sed -i  "s/base: ubuntu@24.04/base: ubuntu@${VERSION_ID}/" witchcraft.yaml
 
 execute: |
+  # The extension commands list and expand the extensions.
+  witchcraft list-extensions | MATCH "^potion "
+  witchcraft expand-extensions > expanded.yaml
+  MATCH "potion.brewing:" < expanded.yaml
+  MATCH "^title: Potion Cauldron" < expanded.yaml
+  NOMATCH "^extensions:" < expanded.yaml
+
   witchcraft pack --ignore=unmaintained --destructive-mode
 
   mkdir output
@@ -25,3 +32,4 @@ restore: |
 
   rm -f *.witchcraft
   rm -rf output
+  rm -f expanded.yaml
