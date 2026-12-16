@@ -538,6 +538,15 @@ class TestingService(base.AppService):
         except subprocess.CalledProcessError as exc:
             raise CraftError(
                 "Testing failed.",
+                details=(
+                    f"Spread exited with code {exc.returncode}. "
+                    f"Command: {shlex.join(spread_command)}"
+                ),
+                resolution=(
+                    "Review the spread output in the log below to find the "
+                    "failing test, or re-run with '--debug' or '--shell-after' "
+                    "to inspect the test environment."
+                ),
                 reportable=False,
                 retcode=exc.returncode,
             )
