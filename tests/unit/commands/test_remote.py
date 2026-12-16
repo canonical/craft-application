@@ -147,7 +147,31 @@ def test_remote_build_partial_failure(
     )
     assert remote_build.run(parsed_args) == 1
 
-    emitter.assert_message("Build failed for: arch2")
+    emitter.assert_message("Build failed for arch2")
+
+
+def test_remote_build_multiple_failures(
+    remote_build, mocker, fake_services, tmp_path, emitter
+):
+    builder = fake_services.remote_build
+    mocker.patch.object(builder, "start_builds", return_value=["arch1", "arch2"])
+    mocker.patch.object(
+        builder,
+        "monitor_builds",
+        side_effect=[[{"arch1": BuildState.FAILED, "arch2": BuildState.CANCELLED}]],
+    )
+    mocker.patch.object(builder, "fetch_logs", return_value={})
+    mocker.patch.object(builder, "fetch_artifacts", return_value=[])
+
+    parsed_args = argparse.Namespace(
+        launchpad_accept_public_upload=True,
+        launchpad_timeout=None,
+        recover=False,
+        project=None,
+    )
+    assert remote_build.run(parsed_args) == 1
+
+    emitter.assert_message("Builds failed for arch1, arch2")
 
 
 @pytest.mark.parametrize(

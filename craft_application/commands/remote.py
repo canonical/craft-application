@@ -261,5 +261,6 @@ class RemoteBuild(ExtensibleCommand):
         )
         if not failed:
             return 0
-        emit.message(f"Build failed for: {', '.join(failed)}")
+        noun = "Builds" if len(failed) > 1 else "Build"
+        emit.message(f"{noun} failed for {', '.join(failed)}")
         return 1
