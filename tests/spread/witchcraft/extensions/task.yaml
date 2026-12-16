@@ -5,6 +5,12 @@ prepare: |
   sed -i  "s/base: ubuntu@24.04/base: ubuntu@${VERSION_ID}/" witchcraft.yaml
 
 execute: |
+  # The original project doesn't have what the extension adds, so the checks
+  # below can only pass if the extension was applied.
+  NOMATCH "potion.brewing:" < witchcraft.yaml
+  NOMATCH "^title:" < witchcraft.yaml
+  MATCH "^extensions:" < witchcraft.yaml
+
   # The extension commands list and expand the extensions.
   witchcraft list-extensions | MATCH "^potion "
   witchcraft expand-extensions > expanded.yaml
@@ -28,8 +34,8 @@ execute: |
   fi
 
 restore: |
-  witchcraft clean --destructive-mode
-
   rm -f *.witchcraft
   rm -rf output
   rm -f expanded.yaml
+
+  witchcraft clean --destructive-mode
