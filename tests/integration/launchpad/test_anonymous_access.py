@@ -1,5 +1,8 @@
 """Tests for anonymous access."""
 
+import http
+
+import lazr.restfulclient.errors
 import pytest
 import requests
 from craft_application import launchpad
@@ -14,7 +17,7 @@ def _ignore_staging() -> bool:
         )
     except requests.RequestException:
         return True
-    return api_result.status_code >= 500
+    return api_result.status_code >= http.HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 _IGNORE_STAGING = _ignore_staging()
@@ -39,9 +42,14 @@ def test_anonymous_login(tmp_path, root):
     cache_dir = tmp_path / "cache"
     assert not cache_dir.exists()
 
-    launchpad.Launchpad.anonymous(
-        "craft-application-integration-tests", root=root, cache_dir=cache_dir
-    )
+    try:
+        launchpad.Launchpad.anonymous(
+            "craft-application-integration-tests", root=root, cache_dir=cache_dir
+        )
+    except lazr.restfulclient.errors.HTTPError as exc:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
+            pytest.skip(f"Launchpad returned {exc.response.status}")
+        raise
 
     assert cache_dir.is_dir()
 
@@ -70,7 +78,12 @@ def test_anonymous_login(tmp_path, root):
 )
 @pytest.mark.slow
 def test_get_real_repository_by_path(anonymous_lp, name, path):
-    repo = anonymous_lp.get_repository(path=path)
+    try:
+        repo = anonymous_lp.get_repository(path=path)
+    except lazr.restfulclient.errors.HTTPError as exc:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
+            pytest.skip(f"Launchpad returned {exc.response.status}")
+        raise
 
     assert repo.git_https_url.endswith(name)
     assert repo.name == name
@@ -87,7 +100,12 @@ def test_get_real_repository_by_path(anonymous_lp, name, path):
 )
 @pytest.mark.slow
 def test_get_real_repository_by_name(anonymous_lp, name, owner, project):
-    repo = anonymous_lp.get_repository(name=name, owner=owner, project=project)
+    try:
+        repo = anonymous_lp.get_repository(name=name, owner=owner, project=project)
+    except lazr.restfulclient.errors.HTTPError as exc:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
+            pytest.skip(f"Launchpad returned {exc.response.status}")
+        raise
 
     assert repo.name == name
     assert repo.owner_name == owner
