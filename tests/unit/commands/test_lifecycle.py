@@ -1184,6 +1184,30 @@ def test_test_run(
     )
 
 
+@pytest.mark.usefixtures("managed_mode")
+def test_test_run_managed_skips_spread_extension_check(app_metadata, mock_services):
+    """In managed mode the command only packs, so the host-side check doesn't run."""
+    parsed_args = argparse.Namespace(
+        parts=[],
+        debug=False,
+        shell=False,
+        shell_after=False,
+        test_expressions=[],
+        platform=None,
+        build_for=None,
+        fetch_service_policy=None,
+        destructive_mode=False,
+    )
+    mock_services.get("project").configure(platform=None, build_for=None)
+    mock_services.package.pack.return_value = [pathlib.Path("package.zip")]
+    command = TestCommand({"app": app_metadata, "services": mock_services})
+
+    command.run(parsed_args)
+
+    mock_services.get("testing").check_spread_extension.assert_not_called()
+    mock_services.get("testing").test.assert_not_called()
+
+
 @pytest.mark.parametrize(("as_root"), [True, False])
 def test_warning_no_root_destructive(
     mocker: pytest_mock.MockFixture,
