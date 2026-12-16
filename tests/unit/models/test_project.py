@@ -708,6 +708,8 @@ def test_invalid_part_error(basic_project_dict):
         pytest.param({"base": "bare", "build-base": "ubuntu@24.04"}, id="bare-base"),
         pytest.param({"adopt-info": "my-part"}, id="adopt-info-existing-part"),
         pytest.param({"adopt-info": None}, id="adopt-info-unset"),
+        # An empty adopt-info is treated as unset, as in ProjectService.get().
+        pytest.param({"adopt-info": ""}, id="adopt-info-empty"),
     ],
 )
 def test_project_variants_validate_success(basic_project_dict, updates):
