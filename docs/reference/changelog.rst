@@ -35,6 +35,8 @@ Bug fixes
   validation error instead of an internal error.
 - ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
   a ``docs_url``.
+- The linter service now keeps the results of each stage it runs, so a post-lint
+  run no longer discards the pre-lint results and ``summary()`` covers both.
 
 Documentation
 =============
