@@ -31,7 +31,7 @@ from typing_extensions import override
 from craft_application import errors, util
 from craft_application.commands import base
 
-if TYPE_CHECKING:  # pragma: no cover
+if TYPE_CHECKING:
     import argparse
 
 
@@ -39,14 +39,14 @@ def get_extensions_command_group() -> CommandGroup:
     """Get the optional group of extension commands."""
     return CommandGroup(
         "Extensions",
-        [ListExtensionsCommand, ExtensionsCommand, ExpandExtensionsCommand],
+        [ExtensionsCommand, ExpandExtensionsCommand],
     )
 
 
-class ListExtensionsCommand(base.AppCommand):
+class ExtensionsCommand(base.AppCommand):
     """List the available extensions and their bases."""
 
-    name = "list-extensions"
+    name = "extensions"
     help_msg = "List available extensions for all supported bases"
     overview = textwrap.dedent(
         """
@@ -76,14 +76,6 @@ class ListExtensionsCommand(base.AppCommand):
             emit.message("No extensions are available.")
             return
         emit.message(tabulate(rows, headers="keys"))
-
-
-class ExtensionsCommand(ListExtensionsCommand):
-    """A hidden alias for ``list-extensions``."""
-
-    name = "extensions"
-    common = False
-    hidden = True
 
 
 class ExpandExtensionsCommand(base.AppCommand):

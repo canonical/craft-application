@@ -23,7 +23,6 @@ from craft_application.commands import get_extensions_command_group
 from craft_application.commands.extensions import (
     ExpandExtensionsCommand,
     ExtensionsCommand,
-    ListExtensionsCommand,
 )
 from craft_application.extensions import Extension
 
@@ -94,24 +93,18 @@ def test_get_extensions_command_group():
     group = get_extensions_command_group()
 
     assert group.name == "Extensions"
-    assert group.commands == [
-        ListExtensionsCommand,
-        ExtensionsCommand,
-        ExpandExtensionsCommand,
-    ]
+    assert group.commands == [ExtensionsCommand, ExpandExtensionsCommand]
 
 
-def test_extensions_is_hidden_alias():
-    assert issubclass(ExtensionsCommand, ListExtensionsCommand)
-    assert ExtensionsCommand.hidden
-    assert not ExtensionsCommand.common
+def test_extensions_command_name():
+    assert ExtensionsCommand.name == "extensions"
+    assert not ExtensionsCommand.hidden
 
 
-@pytest.mark.parametrize("command_class", [ListExtensionsCommand, ExtensionsCommand])
-def test_list_extensions(command_class, app_metadata, fake_services, emitter):
+def test_list_extensions(app_metadata, fake_services, emitter):
     _register(_FakeExtension)
     _register(_OtherExtension)
-    command = _command(command_class, app_metadata, fake_services)
+    command = _command(ExtensionsCommand, app_metadata, fake_services)
 
     command.run(argparse.Namespace())
 
@@ -124,7 +117,7 @@ def test_list_extensions(command_class, app_metadata, fake_services, emitter):
 
 
 def test_list_extensions_none(app_metadata, fake_services, emitter):
-    command = _command(ListExtensionsCommand, app_metadata, fake_services)
+    command = _command(ExtensionsCommand, app_metadata, fake_services)
 
     command.run(argparse.Namespace())
 

@@ -12,7 +12,7 @@ execute: |
   MATCH "^extensions:" < witchcraft.yaml
 
   # The extension commands list and expand the extensions.
-  witchcraft list-extensions | MATCH "^potion "
+  witchcraft extensions | MATCH "^potion "
   witchcraft expand-extensions > expanded.yaml
   MATCH "potion.brewing:" < expanded.yaml
   MATCH "^title: Potion Cauldron" < expanded.yaml

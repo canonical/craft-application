@@ -18,9 +18,7 @@
 from .base import AppCommand, ExtensibleCommand
 from . import lifecycle
 from .init import InitCommand
-from .extensions import (
-    get_extensions_command_group,
-)  # Not part of the default commands.
+from .extensions import get_extensions_command_group
 from .lifecycle import get_lifecycle_command_group, LifecycleCommand, TestCommand
 from .other import get_other_command_group
 from .remote import RemoteBuild  # Not part of the default commands.
