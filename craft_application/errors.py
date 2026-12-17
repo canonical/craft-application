@@ -189,12 +189,9 @@ class PartsLifecycleError(CraftError):
     @classmethod
     def from_os_error(cls, err: OSError) -> Self:
         """Create a PartsLifecycleError from an OSError."""
-        if err.strerror is None:
-            message = str(err)
-        else:
-            message = (
-                f"{err.filename}: {err.strerror}" if err.filename else str(err.strerror)
-            )
+        message = str(err) if err.strerror is None else str(err.strerror)
+        if err.filename:
+            message = f"{err.filename}: {message}"
         details = err.__class__.__name__
         if err.filename:
             details += f": filename: {err.filename!r}"

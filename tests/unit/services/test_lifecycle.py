@@ -636,6 +636,7 @@ def test_run_keeps_requires_repack_true_when_exec_fails(
     [
         (RuntimeError("yolo"), RuntimeError, "^Parts processing internal error: yolo$"),
         (OSError(0, "Hi"), PartsLifecycleError, "^Hi$"),
+        (shutil.Error("copy failed"), PartsLifecycleError, "^copy failed$"),
         (Exception("u wot m8"), PartsLifecycleError, "^Unknown error: u wot m8$"),
         (craft_parts.PartsError("parts error"), PartsLifecycleError, "^parts error$"),
         (CraftError("parts error"), CraftError, "^parts error$"),

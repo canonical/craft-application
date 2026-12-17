@@ -37,7 +37,7 @@ Bug fixes
 - ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
   a ``docs_url``.
 - Filesystem errors during parts processing now report their original messages
-  instead of ``None``
+  instead of ``None``, preserving filename information when available
   (`#939 <https://github.com/canonical/craft-application/issues/939>`_).
 
 Documentation

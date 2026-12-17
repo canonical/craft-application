@@ -96,6 +96,10 @@ def test_parts_lifecycle_error_from_parts_error(err):
     [
         (OSError(0, "strerror"), PartsLifecycleError("strerror", details="OSError")),
         (
+            OSError(0, "", "/file"),
+            PartsLifecycleError("/file: ", details="OSError: filename: '/file'"),
+        ),
+        (
             OSError(1, "some error string", "/some/file"),
             PartsLifecycleError(
                 "/some/file: some error string",
@@ -168,6 +172,29 @@ def test_parts_lifecycle_error_from_os_error(
     actual = PartsLifecycleError.from_os_error(err)
 
     assert actual == expected
+
+
+@pytest.mark.parametrize("filename", [None, "/src/a"])
+def test_parts_lifecycle_error_from_os_error_custom_message(filename):
+    """Keep filenames even when the exception's string does not include them."""
+
+    class MessageOnlyError(OSError):
+        def __str__(self):
+            return "copy failed"
+
+    err = MessageOnlyError("copy failed")
+    err.filename = filename
+    err.filename2 = "/dst/a"
+    assert err.strerror is None
+
+    actual = PartsLifecycleError.from_os_error(err)
+
+    expected_message = "/src/a: copy failed" if filename else "copy failed"
+    expected_details = "MessageOnlyError"
+    if filename:
+        expected_details += ": filename: '/src/a'"
+    expected_details += ", filename2: '/dst/a'"
+    assert actual == PartsLifecycleError(expected_message, details=expected_details)
 
 
 class Model(BaseModel):
