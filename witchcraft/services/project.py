@@ -26,7 +26,7 @@ class ProjectService(project.ProjectService):
     """A service for handling access to the project."""
 
     @override
-    def _app_preprocess_project(  # type: ignore[override]
+    def _app_preprocess_project(
         self,
         project: dict[str, Any],
         *,

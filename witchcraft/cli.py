@@ -19,6 +19,7 @@ from typing import Any
 
 import craft_application
 import craft_cli
+from craft_application.commands import get_extensions_command_group
 from craft_application.commands.lifecycle import (
     TestCommand,
 )
@@ -38,6 +39,8 @@ def register_extensions() -> None:
 def register_commands(app: craft_application.Application) -> None:
     """Register extra commands for witchcraft."""
     app.add_command_group("Lifecycle", [TestCommand], ordered=True)
+    extensions = get_extensions_command_group()
+    app.add_command_group(extensions.name, extensions.commands)
 
 
 def create_app() -> craft_application.Application:
