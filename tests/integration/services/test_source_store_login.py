@@ -135,3 +135,11 @@ def test_login_wrong_password(
         source_store.login()
 
     source_store._credential_storage.ensure_no_credentials()
+
+
+@pytest.mark.usefixtures("staging_sso_credentials")
+def test_logout_when_logged_out(source_store: SourceStoreService) -> None:
+    """Logging out without credentials succeeds."""
+    source_store.logout()
+
+    source_store._credential_storage.ensure_no_credentials()
