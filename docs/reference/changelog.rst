@@ -23,9 +23,6 @@ Services
 
 - The ``lp-test`` testing backend now passes OpenStack application credentials as
   ``clouds.yaml`` content to Spread.
-- The experimental ``SourceStoreService`` now logs in to Ubuntu One through the
-  publisher gateway instead of the legacy store dashboard. Logging out no longer
-  fails when there are no stored credentials.
 
 Bug fixes
 =========
