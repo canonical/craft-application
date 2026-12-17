@@ -113,7 +113,9 @@ class TestingService(base.AppService):
         :param shell_after: Whether to shell into the spread test instance after the test runs.
         :param debug: Whether to shell into the spread test instance if the test fails.
         """
-        self.check_spread_extension(project_path)
+        # Read once: the check and spread both use the expressions.
+        test_expressions = list(test_expressions)
+        self.check_spread_extension(project_path, test_expressions)
         with tempfile.TemporaryDirectory(
             prefix=".craft-spread-",
             dir=project_path,
@@ -131,29 +133,75 @@ class TestingService(base.AppService):
                 debug=debug,
             )
 
-    def check_spread_extension(self, project_path: pathlib.Path) -> None:
-        """Check that the project's spread extension script can be run.
+    def check_spread_extension(
+        self,
+        project_path: pathlib.Path,
+        test_expressions: Iterable[str] = (),
+    ) -> None:
+        """Check that the spread extension script can be run, if the tests need it.
 
-        Spread runs ``spread/.extension`` to prepare, allocate and discard the
-        test instances. If it isn't executable, spread only reports that the
-        backend printed no address and keeps retrying.
+        The ``craft`` backend runs ``spread/.extension`` to prepare, allocate and
+        discard the test instances. If the script is missing or isn't executable,
+        Spread only reports that the backend printed no address and keeps retrying.
 
         :param project_path: The path to the project directory.
-        :raises CraftError: if ``spread/.extension`` exists but isn't executable.
+        :param test_expressions: The spread test expressions selected by the user.
+        :raises CraftError: if the tests use the ``craft`` backend and
+            ``spread/.extension`` is missing or isn't executable.
         """
+        if not self._uses_craft_backend(self.parse_test_config(), test_expressions):
+            return
+
         extension = project_path / "spread" / ".extension"
         try:
             is_file = extension.is_file()
         except OSError:
             # Spread reports what keeps it from reading the directory.
             return
-        if is_file and not os.access(extension, os.X_OK):
+        if not is_file:
+            raise CraftError(
+                "The spread extension 'spread/.extension' is missing.",
+                details="The 'craft' test backend runs this script to manage test instances.",
+                resolution="Add the spread extension script, or run the tests on another backend.",
+                reportable=False,
+                retcode=os.EX_CONFIG,
+            )
+        if not os.access(extension, os.X_OK):
             raise CraftError(
                 "The spread extension 'spread/.extension' is not executable.",
                 resolution="Make it executable, for example with 'chmod +x spread/.extension'.",
                 reportable=False,
                 retcode=os.EX_CONFIG,
             )
+
+    @staticmethod
+    def _uses_craft_backend(
+        config: models.CraftTestYaml, test_expressions: Iterable[str]
+    ) -> bool:
+        """Whether the tests to run certainly use the ``craft`` backend.
+
+        Spread matches an expression against whole parts of the job names
+        (``backend:system:suite/task``), so in general only Spread knows which
+        backends an expression selects. This only answers True when the
+        ``craft`` backend is used for sure, so that the check never stops a run
+        that doesn't need ``spread/.extension``.
+
+        :param config: The parsed test config.
+        :param test_expressions: The spread test expressions selected by the user.
+        """
+        craft = config.backends.get("craft")
+        # As in SpreadYaml, a "craft" backend without a type is the craft backend.
+        if craft is None or (craft.type and craft.type != "craft"):
+            return False
+        expressions = list(test_expressions)
+        if not expressions or len(config.backends) == 1:
+            # Without expressions the craft backend is selected, and with only
+            # the craft backend, every job runs on it.
+            return True
+        return any(
+            expression.split(":", 1)[0].split("#", 1)[0] == "craft"
+            for expression in expressions
+        )
 
     def parse_test_config(self) -> models.CraftTestYaml:
         """Read and parse the test config file for this project.

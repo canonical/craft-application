@@ -249,15 +249,42 @@ def test_get_app_spread_executable_error(
         testing_service._get_spread_executable()
 
 
+def _test_config(**backends: dict[str, Any]) -> models.CraftTestYaml:
+    return models.CraftTestYaml.unmarshal(
+        {
+            "backends": {
+                name: {"systems": ["ubuntu-24.04"], **backend}
+                for name, backend in backends.items()
+            },
+            "suites": {},
+        }
+    )
+
+
+@pytest.fixture
+def craft_backend_config(mocker, testing_service):
+    """Make the test config use the craft backend, which runs spread/.extension."""
+    return mocker.patch.object(
+        testing_service,
+        "parse_test_config",
+        return_value=_test_config(craft={}, other={"type": "adhoc"}),
+    )
+
+
+def _write_extension(project_path: pathlib.Path, mode: int) -> None:
+    extension = project_path / "spread" / ".extension"
+    extension.parent.mkdir()
+    extension.write_text("#!/bin/sh\n")
+    extension.chmod(mode)
+
+
+@pytest.mark.usefixtures("craft_backend_config")
 @pytest.mark.parametrize(
     ("mode", "raises"),
     [(0o644, True), (0o600, True), (0o755, False), (0o700, False)],
 )
 def test_check_spread_extension(tmp_path, testing_service, mode, raises):
-    extension = tmp_path / "spread" / ".extension"
-    extension.parent.mkdir()
-    extension.write_text("#!/bin/sh\n")
-    extension.chmod(mode)
+    _write_extension(tmp_path, mode)
 
     if raises:
         with pytest.raises(
@@ -272,21 +299,87 @@ def test_check_spread_extension(tmp_path, testing_service, mode, raises):
         testing_service.check_spread_extension(tmp_path)
 
 
-def test_check_spread_extension_without_extension(tmp_path, testing_service):
-    testing_service.check_spread_extension(tmp_path)
+@pytest.mark.usefixtures("craft_backend_config")
+def test_check_spread_extension_missing(tmp_path, testing_service):
+    with pytest.raises(
+        CraftError, match=r"'spread/\.extension' is missing"
+    ) as exc_info:
+        testing_service.check_spread_extension(tmp_path)
+
+    assert exc_info.value.retcode == os.EX_CONFIG
 
 
+@pytest.mark.usefixtures("craft_backend_config")
 def test_check_spread_extension_unreadable_directory(tmp_path, testing_service, mocker):
     mocker.patch.object(pathlib.Path, "is_file", side_effect=PermissionError())
 
     testing_service.check_spread_extension(tmp_path)
 
 
+@pytest.mark.parametrize(
+    ("backends", "test_expressions", "uses_craft"),
+    [
+        pytest.param({"craft": {}}, [], True, id="craft-default"),
+        pytest.param({"craft": {"type": "craft"}}, [], True, id="craft-type"),
+        pytest.param({"craft": {"type": ""}}, [], True, id="craft-empty-type"),
+        pytest.param({"craft": {"type": "lxd"}}, [], False, id="craft-name-other-type"),
+        pytest.param({"lxd": {}}, [], False, id="no-craft-backend"),
+        pytest.param(
+            {"craft": {}}, ["tests/spread/my-suite/"], True, id="only-craft-backend"
+        ),
+        pytest.param(
+            {"craft": {}, "other": {"type": "adhoc"}},
+            ["other:ubuntu-24.04:tests/spread/my-suite/"],
+            False,
+            id="other-backend-selected",
+        ),
+        pytest.param(
+            {"craft": {}, "other": {"type": "adhoc"}}, ["oth..."], False, id="wildcard"
+        ),
+        pytest.param(
+            {"craft": {}, "other": {"type": "adhoc"}},
+            ["tests/spread/my-suite/"],
+            False,
+            id="task-path-left-to-spread",
+        ),
+        pytest.param(
+            {"craft": {}, "other": {"type": "adhoc"}},
+            ["craft:ubuntu-24.04"],
+            True,
+            id="craft-selected",
+        ),
+        pytest.param(
+            {"craft": {}, "other": {"type": "adhoc"}},
+            ["craft#2"],
+            True,
+            id="craft-sample",
+        ),
+        pytest.param(
+            {"craft": {}, "other": {"type": "adhoc"}},
+            ["other:ubuntu-24.04", "craft:ubuntu-24.04"],
+            True,
+            id="both-backends",
+        ),
+    ],
+)
+def test_check_spread_extension_only_for_craft_backend(
+    tmp_path, testing_service, mocker, backends, test_expressions, uses_craft
+):
+    mocker.patch.object(
+        testing_service, "parse_test_config", return_value=_test_config(**backends)
+    )
+    # No spread/.extension: the check fails only if the craft backend is used.
+
+    if uses_craft:
+        with pytest.raises(CraftError, match="is missing"):
+            testing_service.check_spread_extension(tmp_path, test_expressions)
+    else:
+        testing_service.check_spread_extension(tmp_path, test_expressions)
+
+
+@pytest.mark.usefixtures("craft_backend_config")
 def test_test_checks_spread_extension_first(tmp_path, testing_service, mocker):
-    extension = tmp_path / "spread" / ".extension"
-    extension.parent.mkdir()
-    extension.write_text("#!/bin/sh\n")
-    extension.chmod(0o644)
+    _write_extension(tmp_path, 0o644)
     process = mocker.patch.object(testing_service, "process_spread_yaml")
     run = mocker.patch.object(testing_service, "run_spread")
 
@@ -295,6 +388,25 @@ def test_test_checks_spread_extension_first(tmp_path, testing_service, mocker):
 
     process.assert_not_called()
     run.assert_not_called()
+
+
+@pytest.mark.usefixtures("craft_backend_config")
+def test_test_passes_expressions_to_spread_once_checked(
+    tmp_path, testing_service, mocker
+):
+    """A generator of expressions reaches spread intact after the check."""
+    _write_extension(tmp_path, 0o755)
+    mocker.patch.object(testing_service, "process_spread_yaml")
+    mocker.patch("pathlib.Path.read_text", return_value="")
+    run = mocker.patch.object(testing_service, "run_spread")
+
+    testing_service.test(
+        tmp_path,
+        models.PackState(artifacts=[]),
+        test_expressions=(e for e in ["craft:ubuntu-24.04"]),
+    )
+
+    assert run.call_args.kwargs["test_expressions"] == ["craft:ubuntu-24.04"]
 
 
 def test_process_without_spread_file(new_dir, testing_service):

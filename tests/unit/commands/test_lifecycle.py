@@ -1172,7 +1172,7 @@ def test_test_run(
         enable_fetch_service=bool(fetch_service_policy),
     )
     mock_services.get("testing").check_spread_extension.assert_called_once_with(
-        pathlib.Path.cwd()
+        pathlib.Path.cwd(), tests
     )
     mock_services.get("testing").test.assert_called_once_with(
         pathlib.Path.cwd(),
