@@ -40,6 +40,10 @@ Open Graph
 openapi
 otf
 PDF
+pkgproxy
+systemwide
+sudo
+pkgproxyctl
 plantuml
 PNG
 PR

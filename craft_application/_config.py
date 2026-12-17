@@ -83,3 +83,20 @@ class ConfigModel(pydantic.BaseModel):
     in the managed instance instead of the project directory, giving the build
     access to shared code outside the project directory.
     """
+
+    pkgproxy: bool | str = False
+    """Whether to use the pkgproxy package cache in the build environment.
+
+    Set to ``true`` to use pkgproxy running on this machine, or set to a
+    ``host:port`` string to use a pkgproxy reachable at that address. The
+    build environment's LXD project is pointed at the proxy with
+    ``pkgproxyctl``; this requires the LXD provider and pkgproxy installed
+    on the host. The fetch-service supersedes this option: when it is
+    active, pkgproxy is not used.
+
+    When the app runs as a snap, a ``configure`` hook applies (or undoes)
+    the setup when this item is set with ``snap set``. Otherwise the setup
+    is applied at build time. The applied setup is marked on the LXD
+    project; removing the option makes the next build or hook undo it.
+    Setups applied by the user by hand are never modified.
+    """

@@ -1,0 +1,89 @@
+summary: testcraft's configure hook syncs pkgproxy with the LXD project
+
+prepare: |
+  # Use the edge build: it carries the snap device registration relay, which
+  # freshly created containers need to register with the store through
+  # pkgproxy (stable 0.12.3 fails that with 403).
+  snap install pkgproxy --channel=latest/edge
+  if [ -n "${http_proxy:-}" ]; then
+    # In some networks (e.g. CI) the internet is only reachable through a
+    # proxy; pkgproxy needs it configured for its own upstream fetches. The
+    # snap store refuses refresh requests relayed through the shared egress
+    # proxy, so let pkgproxy reach it directly, as the instances of every
+    # other task do.
+    snap set pkgproxy \
+      http-proxy="${http_proxy}" \
+      https-proxy="${https_proxy}" \
+      no-proxy="${no_proxy:-127.0.0.1},snapcraft.io"
+    snap restart pkgproxy
+  fi
+  for _ in $(seq 60); do
+    if [ -S /var/snap/pkgproxy/common/stats.sock ]; then
+      break
+    fi
+    sleep 1
+  done
+  test -S /var/snap/pkgproxy/common/stats.sock
+
+execute: |
+  check_profile_clean() {
+    local profile
+    profile=$(lxc profile show default --project testcraft)
+
+    local key
+    for key in "environment.GOPROXY" "environment.SNAPPY_FORCE_API_URL" "raw.lxc" "user.craft-pkgproxy"; do
+      if echo "$profile" | grep -q "$key:"; then
+        echo "LXD project profile still contains pkgproxy key: $key" >> /dev/stderr
+        echo "$profile" >> /dev/stderr
+        return 1
+      fi
+    done
+  }
+
+  check_profile_configured() {
+    local profile
+    profile=$(lxc profile show default --project testcraft)
+
+    local key
+    for key in "environment.GOPROXY" "environment.SNAPPY_FORCE_API_URL" "raw.lxc" "user.craft-pkgproxy"; do
+      if ! echo "$profile" | grep -q "$key:"; then
+        echo "LXD project profile is missing pkgproxy key: $key" >> /dev/stderr
+        echo "$profile" >> /dev/stderr
+        return 1
+      fi
+    done
+  }
+
+  # Enabling the pkgproxy configuration points the project's LXD profile
+  # at pkgproxy immediately, without any build run.
+  snap set testcraft pkgproxy=true
+  check_profile_configured
+
+  # A full build works with pkgproxy in place.
+  testcraft pack
+  test -f ./*.testcraft
+
+  # Unsetting the configuration undoes the setup immediately.
+  snap set testcraft pkgproxy=false
+  check_profile_clean
+
+restore: |
+  testcraft clean
+  rm -f ./*.testcraft
+  # Unset the configuration before removing pkgproxy: the unset runs the
+  # configure hook, which undoes the LXD setup through pkgproxyctl, and
+  # other apps in this snap (e.g. partitioncraft) read the same config.
+  snap unset testcraft pkgproxy
+  # Remove any instances left behind, including base instances: this task
+  # shares the LXD project with every other testcraft task on this system,
+  # and a base instance left mid-setup breaks them with "not setup".
+  for inst in $(lxc list --project testcraft --format csv -c n 2>/dev/null); do
+    lxc delete --project testcraft -f "$inst" || true
+  done
+  snap remove --purge pkgproxy
+
+debug: |
+  echo "pkgproxy daemon log (tail):"
+  journalctl --unit snap.pkgproxy.pkgproxy --no-pager -n 60 2>/dev/null \
+    || journalctl --unit snap.pkgproxy.daemon --no-pager -n 60 2>/dev/null \
+    || true

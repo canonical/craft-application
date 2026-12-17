@@ -17,3 +17,4 @@ Application.
    partitions
    platforms
    add-a-linter
+   use-pkgproxy
