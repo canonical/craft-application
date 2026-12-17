@@ -23,7 +23,6 @@ from unittest.mock import Mock
 import pytest
 from craft_application import services
 from craft_application.services.sourcestore import SourceStoreService
-from craft_store import creds
 from craft_store.models import Plane
 from craft_store.publisher import (
     ORIGIN_REMOTE_NAME,
@@ -48,7 +47,12 @@ def fake_sourcestore_service_class():
             services: services.ServiceFactory,
         ) -> None:
             super().__init__(app, services, ephemeral_credential_storage=True)
-            self._craft_publisher_gateway = Mock(spec=PublisherGateway)
+
+        def _create_store_gateway(self) -> PublisherGateway:
+            # Keep the same mock when login or logout create the client again.
+            return getattr(self, "_craft_publisher_gateway", None) or Mock(
+                spec=PublisherGateway
+            )
 
     return FakeSourceStoreService
 
@@ -72,12 +76,11 @@ def craft_publisher_gw_client_mock(source_store: SourceStoreService) -> Mock:
 
 
 @pytest.fixture
-def fake_dev_token(
-    source_store: SourceStoreService,
-) -> creds.DeveloperToken:
-    dev_token = creds.DeveloperToken(macaroon="craft-macaroon")
-    source_store._credential_storage.set_credentials(dev_token.model_dump_json())
-    return dev_token
+def fake_store_token(source_store: SourceStoreService) -> str:
+    """Store a store token, as saved after the Ubuntu One exchange."""
+    store_token = "craft-macaroon"  # noqa: S105 (fake token)
+    source_store._credential_storage.set_credentials(store_token)
+    return store_token
 
 
 def get_fake_remote(

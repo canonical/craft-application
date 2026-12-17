@@ -42,7 +42,6 @@ from craft_application.commands.source_store import (
 )
 from craft_application.errors import UserAlreadyLoggedInError
 from craft_application.services.sourcestore.auth import (
-    SourceStoreAuth,
     get_publisher_gateway_url,
     get_store_login_url,
 )
@@ -51,7 +50,6 @@ from craft_application.services.sourcestore.source_store_service import (
     DEFAULT_TTL,
     SourceStoreService,
 )
-from craft_application.util import get_hostname
 from craft_application.util.cli import format_timestamp
 from craft_cli.pytest_plugin import RecordingEmitter
 from craft_store.endpoints import Package
@@ -303,17 +301,6 @@ def test_login_stores_ubuntu_one_macaroons(
         ttl=DEFAULT_TTL,
     )
     assert source_store._credential_storage.get_credentials() == FAKE_U1_MACAROONS
-
-
-def test_store_auth_settings(source_store: SourceStoreService) -> None:
-    """The store gateway exchanges Ubuntu One macaroons with the app's description."""
-    assert isinstance(source_store._store_auth, SourceStoreAuth)
-    assert source_store._store_auth._auth is source_store._credential_storage
-    assert source_store._store_auth._api_base_url == get_publisher_gateway_url()
-    assert (
-        source_store._store_auth._client_description
-        == f"{source_store._app.name}@{get_hostname()}"
-    )
 
 
 def test_login_with_packages_and_permissions(

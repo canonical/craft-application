@@ -22,7 +22,6 @@ from unittest.mock import Mock, call
 import httpx
 import pytest
 from craft_application.services.sourcestore import SourceStoreService
-from craft_store import creds
 from craft_store.models import Plane
 from craft_store.publisher import Buildset
 
@@ -39,7 +38,7 @@ FAKE_LOGS = {
 @pytest.fixture
 def configured_service(
     source_store: SourceStoreService,
-    fake_dev_token: creds.DeveloperToken,
+    fake_store_token: str,
     fake_buildset_success_json: dict[Any, Any],
     default_plane: Plane | None,
 ):
@@ -65,7 +64,7 @@ def configured_service(
     assert get.mock_calls == [call(url=url) for url in FAKE_LOGS]
 
 
-@pytest.mark.usefixtures("fake_dev_token")
+@pytest.mark.usefixtures("fake_store_token")
 def test_download_buildsets(
     configured_service: SourceStoreService,
     tmp_path: Path,

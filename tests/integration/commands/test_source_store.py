@@ -81,7 +81,7 @@ def get_command_arguments(
     )
 
 
-@pytest.mark.usefixtures("fake_dev_token")
+@pytest.mark.usefixtures("fake_store_token")
 def test_clone_all_repositories_available(
     new_tmp_path: Path,
     default_plane: Plane | None,
@@ -119,7 +119,7 @@ def test_clone_all_repositories_available(
     assert repo.get_remote_push_url(UPSTREAM_REMOTE_NAME) == NO_PUSH_URL
 
 
-@pytest.mark.usefixtures("fake_dev_token")
+@pytest.mark.usefixtures("fake_store_token")
 def test_clone_upstream_not_defined(
     new_tmp_path: Path,
     clone_command: source_store.CloneCommand,
@@ -183,7 +183,7 @@ def test_clone_package_does_not_exist(
     assert not is_repo(repo_path)
 
 
-@pytest.mark.usefixtures("fake_dev_token")
+@pytest.mark.usefixtures("fake_store_token")
 def test_clone_against_different_plane(
     new_tmp_path: Path,
     clone_command: source_store.CloneCommand,

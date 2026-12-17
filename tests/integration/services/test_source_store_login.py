@@ -35,7 +35,6 @@ from craft_application.services.sourcestore.source_store_service import (
     SourceStoreService,
 )
 from craft_store import errors
-from craft_store.creds import DeveloperToken
 
 pytestmark = [pytest.mark.slow]
 
@@ -124,27 +123,70 @@ def test_git_url_after_login(
     source_store.logout()
 
 
-def test_developer_token_from_environment(
+def test_login_again_in_same_process(
+    source_store: SourceStoreService,
+    staging_sso_credentials: tuple[str, str],
+    mock_prompts: pytest_mock.MockType,
+) -> None:
+    """A logout and new login in the same process use the new credentials."""
+    email, _ = staging_sso_credentials
+    mock_prompts.return_value = staging_sso_credentials
+    source_store.login()
+    _whoami(source_store)
+    source_store.logout()
+
+    source_store.login()
+
+    assert _whoami(source_store)["account"]["email"] == email
+    source_store.logout()
+
+
+def _service_from_environment(
+    source_store: SourceStoreService, monkeypatch: pytest.MonkeyPatch, credentials: str
+) -> SourceStoreService:
+    """Create a service that reads its credentials from the environment."""
+    assert ENV_VARS.source_store_credentials
+    monkeypatch.setenv(
+        ENV_VARS.source_store_credentials,
+        base64.b64encode(credentials.encode()).decode(),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # "experimental" warning
+        return SourceStoreService(source_store._app, source_store._services)
+
+
+def test_ubuntu_one_credentials_from_environment(
     source_store: SourceStoreService,
     staging_sso_credentials: tuple[str, str],
     mock_prompts: pytest_mock.MockType,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A developer token in the environment works with the store client."""
+    """Ubuntu One credentials exported from a login work from the environment."""
+    email, _ = staging_sso_credentials
+    mock_prompts.return_value = staging_sso_credentials
+    source_store.login()
+    exported = source_store._credential_storage.get_credentials()
+
+    env_source_store = _service_from_environment(source_store, monkeypatch, exported)
+
+    assert _whoami(env_source_store)["account"]["email"] == email
+    source_store.logout()
+
+
+def test_store_token_from_environment(
+    source_store: SourceStoreService,
+    staging_sso_credentials: tuple[str, str],
+    mock_prompts: pytest_mock.MockType,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A store token from the Ubuntu One exchange works from the environment."""
     email, _ = staging_sso_credentials
     mock_prompts.return_value = staging_sso_credentials
     source_store.login()
     _whoami(source_store)  # Exchange the Ubuntu One macaroons for a store token.
-    dev_token = DeveloperToken(
-        macaroon=source_store._credential_storage.get_credentials()
-    )
-    encoded = base64.b64encode(dev_token.model_dump_json().encode()).decode()
-    assert ENV_VARS.source_store_credentials
-    monkeypatch.setenv(ENV_VARS.source_store_credentials, encoded)
+    store_token = source_store._credential_storage.get_credentials()
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # "experimental" warning
-        env_source_store = SourceStoreService(source_store._app, source_store._services)
+    env_source_store = _service_from_environment(source_store, monkeypatch, store_token)
 
     assert _whoami(env_source_store)["account"]["email"] == email
     source_store.logout()
