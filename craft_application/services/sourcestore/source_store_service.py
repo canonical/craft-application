@@ -89,6 +89,7 @@ INVALID_REMOTE_URL = "undefined-remote-url"
 DEFAULT_PACKAGES: list[endpoints.Package] = []
 DEFAULT_PERMISSIONS: list[str] = [
     attenuations.ACCOUNT_REGISTER_PACKAGE,
+    attenuations.ACCOUNT_VIEW_PACKAGES,
     attenuations.PACKAGE_MANAGE_ACL,
     attenuations.PACKAGE_MANAGE_METADATA,
     attenuations.PACKAGE_MANAGE_RELEASES,
