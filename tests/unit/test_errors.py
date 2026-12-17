@@ -15,6 +15,7 @@
 # with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Tests for error classes."""
 
+import shutil
 import textwrap
 
 import craft_parts
@@ -95,6 +96,10 @@ def test_parts_lifecycle_error_from_parts_error(err):
     [
         (OSError(0, "strerror"), PartsLifecycleError("strerror", details="OSError")),
         (
+            OSError(0, "", "/file"),
+            PartsLifecycleError("/file: ", details="OSError: filename: '/file'"),
+        ),
+        (
             OSError(1, "some error string", "/some/file"),
             PartsLifecycleError(
                 "/some/file: some error string",
@@ -108,6 +113,57 @@ def test_parts_lifecycle_error_from_parts_error(err):
                 details="FileNotFoundError: filename: '/file', filename2: '/another'",
             ),
         ),
+        pytest.param(
+            shutil.Error("Destination path 'qux/a' already exists"),
+            PartsLifecycleError(
+                "Destination path 'qux/a' already exists", details="Error"
+            ),
+            id="shutil-single-message",
+        ),
+        pytest.param(
+            shutil.Error(
+                [
+                    ("/src/a", "/dst/a", "permission denied"),
+                    ("/src/b", "/dst/b", "disk full"),
+                ]
+            ),
+            PartsLifecycleError(
+                "[('/src/a', '/dst/a', 'permission denied'), "
+                "('/src/b', '/dst/b', 'disk full')]",
+                details="Error",
+            ),
+            id="shutil-aggregated",
+        ),
+        pytest.param(
+            OSError("boom"),
+            PartsLifecycleError("boom", details="OSError"),
+            id="os-error-message-only",
+        ),
+        pytest.param(
+            shutil.SameFileError("same file"),
+            PartsLifecycleError("same file", details="SameFileError"),
+            id="shutil-same-file",
+        ),
+        pytest.param(
+            shutil.SpecialFileError("named pipe"),
+            PartsLifecycleError("named pipe", details="SpecialFileError"),
+            id="shutil-special-file",
+        ),
+        pytest.param(
+            shutil.ReadError("invalid archive"),
+            PartsLifecycleError("invalid archive", details="ReadError"),
+            id="shutil-read-error",
+        ),
+        pytest.param(
+            shutil.ExecError("command failed"),
+            PartsLifecycleError("command failed", details="ExecError"),
+            id="shutil-exec-error",
+        ),
+        pytest.param(
+            OSError(0, ""),
+            PartsLifecycleError("", details="OSError"),
+            id="os-error-empty-strerror",
+        ),
     ],
 )
 def test_parts_lifecycle_error_from_os_error(
@@ -116,6 +172,29 @@ def test_parts_lifecycle_error_from_os_error(
     actual = PartsLifecycleError.from_os_error(err)
 
     assert actual == expected
+
+
+@pytest.mark.parametrize("filename", [None, "/src/a"])
+def test_parts_lifecycle_error_from_os_error_custom_message(filename):
+    """Keep filenames even when the exception's string does not include them."""
+
+    class MessageOnlyError(OSError):
+        def __str__(self):
+            return "copy failed"
+
+    err = MessageOnlyError("copy failed")
+    err.filename = filename
+    err.filename2 = "/dst/a"
+    assert err.strerror is None
+
+    actual = PartsLifecycleError.from_os_error(err)
+
+    expected_message = "/src/a: copy failed" if filename else "copy failed"
+    expected_details = "MessageOnlyError"
+    if filename:
+        expected_details += ": filename: '/src/a'"
+    expected_details += ", filename2: '/dst/a'"
+    assert actual == PartsLifecycleError(expected_message, details=expected_details)
 
 
 class Model(BaseModel):
