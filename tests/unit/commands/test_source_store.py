@@ -42,6 +42,7 @@ from craft_application.commands.source_store import (
 )
 from craft_application.errors import UserAlreadyLoggedInError
 from craft_application.services.sourcestore.auth import (
+    SourceStoreAuth,
     get_publisher_gateway_url,
     get_store_login_url,
 )
@@ -53,10 +54,8 @@ from craft_application.services.sourcestore.source_store_service import (
 from craft_application.util import get_hostname
 from craft_application.util.cli import format_timestamp
 from craft_cli.pytest_plugin import RecordingEmitter
-from craft_store.creds import DeveloperToken
 from craft_store.endpoints import Package
 from craft_store.errors import (
-    CraftStoreError,
     UbuntuOneCredentialsError,
     UbuntuOneOtpRequiredError,
 )
@@ -226,6 +225,9 @@ def get_login_command_args() -> Callable[
     return get_args
 
 
+FAKE_U1_MACAROONS = '{"r": "root", "d": "discharge"}'
+
+
 @pytest.fixture
 def patched_login_with(
     mocker: pytest_mock.MockFixture,
@@ -234,28 +236,13 @@ def patched_login_with(
     """Patch the Ubuntu One login to store fake macaroons, like the real one."""
 
     def fake_login_with(*args: Any, store_auth: Any, **kwargs: Any) -> None:
-        store_auth.set_credentials('{"r": "root", "d": "discharge"}', force=True)
+        store_auth.set_credentials(FAKE_U1_MACAROONS, force=True)
 
     return mocker.patch(
         "craft_application.services.sourcestore.source_store_service.UbuntuOneLogin.login_with",
         autospec=True,
         side_effect=fake_login_with,
     )
-
-
-@pytest.fixture
-def patched_with_ubuntu_one(
-    mocker: pytest_mock.MockFixture,
-    source_store: SourceStoreService,
-) -> pytest_mock.MockType:
-    """Patch the Ubuntu One gateway to swap the macaroons for a store token."""
-    patched = mocker.patch(
-        "craft_application.services.sourcestore.source_store_service.PublisherGateway.with_ubuntu_one"
-    )
-    patched.return_value.whoami.side_effect = lambda: (
-        source_store._credential_storage.set_credentials("test-store-token", force=True)
-    )
-    return patched
 
 
 @pytest.fixture
@@ -294,13 +281,12 @@ def test_login_raises_if_credentials_are_available(
     patched_login_with.assert_not_called()
 
 
-def test_login_stores_developer_token(
+def test_login_stores_ubuntu_one_macaroons(
     get_login_command_args: Callable[[], argparse.Namespace],
     login_command: LoginCommand,
     source_store: SourceStoreService,
     patched_prompt_login: pytest_mock.MockType,
     patched_login_with: pytest_mock.MockType,
-    patched_with_ubuntu_one: pytest_mock.MockType,
 ) -> None:
     login_command.run(get_login_command_args())
 
@@ -316,23 +302,24 @@ def test_login_stores_developer_token(
         packages=None,
         ttl=DEFAULT_TTL,
     )
-    patched_with_ubuntu_one.assert_called_once_with(
-        base_url=get_publisher_gateway_url(),
-        namespace=source_store.namespace,
-        auth=source_store._credential_storage,
-        client_description=f"{source_store._app.name}@{get_hostname()}",
+    assert source_store._credential_storage.get_credentials() == FAKE_U1_MACAROONS
+
+
+def test_store_auth_settings(source_store: SourceStoreService) -> None:
+    """The store gateway exchanges Ubuntu One macaroons with the app's description."""
+    assert isinstance(source_store._store_auth, SourceStoreAuth)
+    assert source_store._store_auth._auth is source_store._credential_storage
+    assert source_store._store_auth._api_base_url == get_publisher_gateway_url()
+    assert (
+        source_store._store_auth._client_description
+        == f"{source_store._app.name}@{get_hostname()}"
     )
-    stored = DeveloperToken.model_validate_json(
-        source_store._credential_storage.get_credentials()
-    )
-    assert stored.macaroon == "test-store-token"
 
 
 def test_login_with_packages_and_permissions(
     source_store: SourceStoreService,
     patched_prompt_login: pytest_mock.MockType,
     patched_login_with: pytest_mock.MockType,
-    patched_with_ubuntu_one: pytest_mock.MockType,
 ) -> None:
     source_store.login(
         ttl=60,
@@ -354,13 +341,15 @@ def test_login_prompts_for_otp_if_required(
     patched_prompt: pytest_mock.MockType,
     patched_prompt_login: pytest_mock.MockType,
     patched_login_with: pytest_mock.MockType,
-    patched_with_ubuntu_one: pytest_mock.MockType,
 ) -> None:
     fake_login_with = patched_login_with.side_effect
-    patched_login_with.side_effect = [
-        UbuntuOneOtpRequiredError(),
-        fake_login_with,
-    ]
+
+    def login_with_otp(*args: Any, otp: str | None = None, **kwargs: Any) -> None:
+        if otp is None:
+            raise UbuntuOneOtpRequiredError
+        fake_login_with(*args, **kwargs)
+
+    patched_login_with.side_effect = login_with_otp
     patched_prompt.return_value = "test-otp"
 
     login_command.run(get_login_command_args())
@@ -369,41 +358,19 @@ def test_login_prompts_for_otp_if_required(
     assert patched_login_with.call_count == 2
     assert "otp" not in patched_login_with.call_args_list[0].kwargs
     assert patched_login_with.call_args_list[1].kwargs["otp"] == "test-otp"
-    stored = DeveloperToken.model_validate_json(
-        source_store._credential_storage.get_credentials()
-    )
-    assert stored.macaroon == "test-store-token"
+    assert source_store._credential_storage.get_credentials() == FAKE_U1_MACAROONS
 
 
 def test_login_wrong_credentials(
     source_store: SourceStoreService,
     patched_prompt_login: pytest_mock.MockType,
     patched_login_with: pytest_mock.MockType,
-    patched_with_ubuntu_one: pytest_mock.MockType,
 ) -> None:
     patched_login_with.side_effect = UbuntuOneCredentialsError(
         "Bad credentials", error_code="invalid-credentials"
     )
 
     with pytest.raises(UbuntuOneCredentialsError):
-        source_store.login()
-
-    patched_with_ubuntu_one.assert_not_called()
-    source_store._credential_storage.ensure_no_credentials()
-
-
-def test_login_exchange_fails(
-    source_store: SourceStoreService,
-    patched_prompt_login: pytest_mock.MockType,
-    patched_login_with: pytest_mock.MockType,
-    patched_with_ubuntu_one: pytest_mock.MockType,
-) -> None:
-    """A failed token exchange doesn't leave the Ubuntu One macaroons behind."""
-    patched_with_ubuntu_one.return_value.whoami.side_effect = CraftStoreError(
-        "Ubuntu One macaroon exchange failed."
-    )
-
-    with pytest.raises(CraftStoreError, match="exchange failed"):
         source_store.login()
 
     source_store._credential_storage.ensure_no_credentials()

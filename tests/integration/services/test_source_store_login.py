@@ -15,12 +15,13 @@
 # with this program.  If not, see <http://www.gnu.org/licenses/>.
 """Integration tests for logging in and out of the Source Store on staging.
 
-These go through ``SourceStoreService.login()`` and ``logout()`` only, so they
-don't depend on how the service talks to Ubuntu One. They need a staging Ubuntu
-One account without two-factor auth, set in ``STAGING_SSO_USERNAME`` and
+These go through ``SourceStoreService.login()`` and ``logout()``, then check the
+login with the service's own store client. They need a staging Ubuntu One
+account without two-factor auth, set in ``STAGING_SSO_USERNAME`` and
 ``STAGING_SSO_PASSWORD``.
 """
 
+import base64
 import os
 import warnings
 from collections.abc import Iterator
@@ -29,12 +30,12 @@ import keyring
 import pytest
 import pytest_mock
 from craft_application import services
-from craft_application.services.sourcestore.auth import get_publisher_gateway_url
+from craft_application.services.sourcestore._environment import ENV_VARS
 from craft_application.services.sourcestore.source_store_service import (
     SourceStoreService,
 )
 from craft_store import errors
-from craft_store.publisher import PublisherGateway
+from craft_store.creds import DeveloperToken
 
 pytestmark = [pytest.mark.slow]
 
@@ -78,13 +79,8 @@ def mock_prompts(mocker: pytest_mock.MockerFixture) -> pytest_mock.MockType:
 
 
 def _whoami(source_store: SourceStoreService) -> dict:
-    """Call whoami with the developer token the service stored."""
-    gateway = PublisherGateway.with_developer_token(
-        base_url=get_publisher_gateway_url(),
-        namespace=source_store.namespace,
-        auth=source_store._credential_storage,
-    )
-    return gateway.whoami()
+    """Call whoami with the service's own store client."""
+    return source_store._craft_publisher_gateway.whoami()
 
 
 def test_login_and_logout(
@@ -92,17 +88,66 @@ def test_login_and_logout(
     staging_sso_credentials: tuple[str, str],
     mock_prompts: pytest_mock.MockType,
 ) -> None:
-    """Logging in stores a working developer token and logging out removes it."""
+    """The service's store client works after login and fails after logout."""
     email, _ = staging_sso_credentials
     mock_prompts.return_value = staging_sso_credentials
 
     source_store.login()
 
+    # The first request exchanges the Ubuntu One macaroons; the second reuses
+    # the saved store token.
+    assert _whoami(source_store)["account"]["email"] == email
     assert _whoami(source_store)["account"]["email"] == email
 
     source_store.logout()
 
     source_store._credential_storage.ensure_no_credentials()
+    with pytest.raises(errors.CredentialsUnavailable):
+        _whoami(source_store)
+
+
+def test_git_url_after_login(
+    source_store: SourceStoreService,
+    staging_sso_credentials: tuple[str, str],
+    mock_prompts: pytest_mock.MockType,
+) -> None:
+    """The git URL gets the store token, even before any other store request."""
+    email, _ = staging_sso_credentials
+    mock_prompts.return_value = staging_sso_credentials
+    source_store.login()
+
+    url = source_store._git_url_with_credentials("https://git.example.com/repo")
+
+    token = source_store._credential_storage.get_credentials()
+    assert url == f"https://{source_store.clone_user}:{token}@git.example.com/repo"
+    assert _whoami(source_store)["account"]["email"] == email
+    source_store.logout()
+
+
+def test_developer_token_from_environment(
+    source_store: SourceStoreService,
+    staging_sso_credentials: tuple[str, str],
+    mock_prompts: pytest_mock.MockType,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A developer token in the environment works with the store client."""
+    email, _ = staging_sso_credentials
+    mock_prompts.return_value = staging_sso_credentials
+    source_store.login()
+    _whoami(source_store)  # Exchange the Ubuntu One macaroons for a store token.
+    dev_token = DeveloperToken(
+        macaroon=source_store._credential_storage.get_credentials()
+    )
+    encoded = base64.b64encode(dev_token.model_dump_json().encode()).decode()
+    assert ENV_VARS.source_store_credentials
+    monkeypatch.setenv(ENV_VARS.source_store_credentials, encoded)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # "experimental" warning
+        env_source_store = SourceStoreService(source_store._app, source_store._services)
+
+    assert _whoami(env_source_store)["account"]["email"] == email
+    source_store.logout()
 
 
 def test_login_when_logged_in(

@@ -31,7 +31,6 @@ from urllib.parse import urlparse
 from craft_cli import emit
 from craft_store import attenuations, endpoints
 from craft_store.auth import Auth
-from craft_store.creds import DeveloperToken
 from craft_store.errors import (
     CraftStoreError,
     CredentialsUnavailable,
@@ -73,6 +72,7 @@ from craft_application.util import get_hostname
 
 from ._environment import ENV_VARS, get_sd_environment
 from .auth import (
+    SourceStoreAuth,
     get_publisher_gateway_url,
     get_store_login_url,
     prompt_login,
@@ -147,10 +147,16 @@ class SourceStoreService(base.AppService):
             environment_auth=ENV_VARS.source_store_credentials,
             file_fallback=self._auth_file_fallback,
         )
+        # Same as PublisherGateway.with_ubuntu_one(), which doesn't take a plane.
+        self._store_auth = SourceStoreAuth(
+            auth=self._credential_storage,
+            api_base_url=get_publisher_gateway_url(),
+            client_description=f"{self._app.name}@{get_hostname()}",
+        )
         self._craft_publisher_gateway = PublisherGateway(
             base_url=get_publisher_gateway_url(),
             namespace=self._namespace,
-            auth=self._credential_storage,
+            auth=self._store_auth,
             plane=self._plane,
         )
 
@@ -359,10 +365,7 @@ class SourceStoreService(base.AppService):
             emit.debug("Credentials only support HTTPS. Skipping authentication...")
             return git_url
 
-        dev_token = DeveloperToken.model_validate_json(
-            self._credential_storage.get_credentials()
-        )
-        macaroon = dev_token.macaroon
+        macaroon = self._store_auth.get_token_from_keyring()
         emit.set_secrets([macaroon])
 
         return f"{prefix}{self.clone_user}:{macaroon}@{git_url[len(prefix) :]}"
@@ -572,7 +575,11 @@ class SourceStoreService(base.AppService):
         packages: list[endpoints.Package] | None = None,
         permissions: list[str] | None = None,
     ) -> None:
-        """Log in to the store with Ubuntu One and store a developer token."""
+        """Log in to the store with Ubuntu One and store the credentials.
+
+        The Ubuntu One macaroons are exchanged for a store token on the first
+        store request.
+        """
         self._credential_storage.ensure_no_credentials()
 
         email, password = prompt_login()
@@ -583,8 +590,6 @@ class SourceStoreService(base.AppService):
         if permissions is None:
             permissions = DEFAULT_PERMISSIONS
 
-        # login_with() saves the Ubuntu One macaroons in our credential storage.
-        # They are replaced with the developer token below.
         login = functools.partial(
             UbuntuOneLogin.login_with,
             email,
@@ -605,30 +610,6 @@ class SourceStoreService(base.AppService):
             login()
         except UbuntuOneOtpRequiredError:
             login(otp=emit.prompt("Second-factor auth: "))
-
-        try:
-            self._exchange_for_developer_token()
-        except Exception:
-            # Don't leave the Ubuntu One macaroons behind as if logged in.
-            with suppress(CredentialsUnavailable):
-                self._credential_storage.del_credentials()
-            raise
-
-    def _exchange_for_developer_token(self) -> None:
-        """Replace the stored Ubuntu One macaroons with a developer token."""
-        gateway = PublisherGateway.with_ubuntu_one(
-            base_url=get_publisher_gateway_url(),
-            namespace=self._namespace,
-            auth=self._credential_storage,
-            client_description=f"{self._app.name}@{get_hostname()}",
-        )
-        # The first request exchanges the macaroons for a store token and
-        # saves the token in the credential storage.
-        gateway.whoami()
-        dev_token = DeveloperToken(macaroon=self._credential_storage.get_credentials())
-        self._credential_storage.set_credentials(
-            dev_token.model_dump_json(), force=True
-        )
 
     def logout(self) -> None:
         """Remove stored credentials."""

@@ -16,10 +16,48 @@
 """Authentication implementation for the SourceStore client."""
 
 import platform
+from collections.abc import Generator
 
+import httpx
 from craft_cli import emit
+from craft_store import UbuntuOneAuth
+from craft_store.creds import DeveloperToken
+from craft_store.errors import CredentialsNotParseable
 
 from ._environment import get_sd_environment
+
+
+class SourceStoreAuth(UbuntuOneAuth):
+    """Ubuntu One auth that also accepts a stored developer token.
+
+    ``UbuntuOneAuth`` exchanges the Ubuntu One macaroons saved by
+    ``UbuntuOneLogin.login_with()`` for a store token and saves that token in
+    their place. This subclass adds two things it doesn't do yet:
+
+    - Credentials stored as a ``DeveloperToken`` (from the
+      ``CRAFT_SOURCE_STORE_CREDENTIALS`` environment variable, or from logins
+      before the switch to Ubuntu One) are unwrapped and used directly.
+    - The credentials are read again for every request, so a login or logout
+      in the same process takes effect at once.
+
+    This is a stopgap until craft-store handles these cases itself.
+    """
+
+    def auth_flow(
+        self, request: httpx.Request
+    ) -> Generator[httpx.Request, httpx.Response, None]:
+        """Add the current store token to the request."""
+        self._token = self.get_token_from_keyring()
+        yield from super().auth_flow(request)
+
+    def get_token_from_keyring(self) -> str:
+        """Get the store token, exchanging Ubuntu One macaroons if needed."""
+        try:
+            return DeveloperToken.model_validate_json(
+                self._auth.get_credentials()
+            ).macaroon
+        except CredentialsNotParseable:
+            return super().get_token_from_keyring()
 
 
 def prompt_login() -> tuple[str, str]:
