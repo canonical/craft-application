@@ -471,6 +471,14 @@ class Application:
             docs_base_url=self.app.versioned_docs_url,
         )
 
+    def get_completion_data(self) -> tuple[craft_cli.Dispatcher, dict[str, Any]]:
+        """Get the dispatcher and app config for generating shell completion.
+
+        The returned values are what :mod:`craft_cli.completion` needs to
+        generate a completion script for the application.
+        """
+        return self._create_dispatcher(), self.app_config
+
     def _get_app_plugins(self) -> dict[str, PluginType]:
         """Get the plugins for this application.
 

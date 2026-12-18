@@ -1202,3 +1202,10 @@ def test_doc_url_in_command_help(monkeypatch, capsys, app):
     expected = "For more information, check out: www.testcraft.example/docs/3/reference/commands/app-config\n\n"
     _, err = capsys.readouterr()
     assert err.endswith(expected)
+
+
+def test_get_completion_data(app):
+    dispatcher, config = app.get_completion_data()
+
+    assert isinstance(dispatcher, craft_cli.Dispatcher)
+    assert config == app.app_config
