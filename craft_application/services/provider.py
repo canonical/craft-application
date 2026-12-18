@@ -27,12 +27,18 @@ import subprocess
 import sys
 import urllib.request
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, final
 
 import craft_platforms
 import craft_providers
 import snap_http
 from craft_cli import CraftError, emit
+from craft_parts.packages.errors import (
+    PackagesError,
+    SnapInvalidFormat,
+    SnapUnavailable,
+)
+from craft_parts.packages.snaps import SnapPackage, normalize_channel
 from craft_providers import bases
 from craft_providers.actions.snap_installer import Snap
 from craft_providers.lxd import LXDInstance, LXDProvider
@@ -65,7 +71,8 @@ class ProviderService(base.AppService):
 
     :param app: Metadata about this application.
     :param project: The project model
-    :param install_snap: Whether to install this app's snap from the host (default True)
+    :param install_snap: Whether to install this app's snap, registered snaps,
+    and build snaps from the host (default True)
     """
 
     managed_mode_env_var = platforms.ENVIRONMENT_CRAFT_MANAGED_MODE
@@ -135,6 +142,7 @@ class ProviderService(base.AppService):
 
         if self._install_snap:
             self._setup_snaps()
+            self._setup_build_snaps()
 
     def _host_arch_matches_build_on(self) -> bool:
         """Whether the host architecture matches the configured build-on."""
@@ -235,17 +243,26 @@ class ProviderService(base.AppService):
         """Try to inject a snap from the host system.
 
         :param name: The name of the host snap to try to inject.
-        :include_base: Whether to inject the base snap (defaults to True).
-        :returns: True if the snap can be injected, False otherwise.
+        :param include_base: Whether to inject the base snap (defaults to True).
+
+        :returns: True if the snap was enqueued for injection, False otherwise.
         """
-        emit.debug(
-            f"Setting {name} to be injected from the host into the build environment."
-        )
         # NOTE: A future version of snap-http will allow a smaller response.
         # https://github.com/canonical/snap-http/pull/30
         snap_list = cast(list[dict[str, Any]], snap_http.list().result)
         matching_snaps = [s for s in snap_list if s["name"] == name]
+        if not matching_snaps:
+            emit.debug(
+                f"Not injecting {name!r} because it is not installed on the host."
+            )
+            return False
+
+        emit.debug(
+            f"Setting {name!r} to be injected from the host into the build environment."
+        )
         for snap in matching_snaps:
+            if any(enqueued.name == snap["name"] for enqueued in self.snaps):
+                continue
             if include_base:
                 self._enqueue_base_snap(snap, snap_list)
 
@@ -256,9 +273,92 @@ class ProviderService(base.AppService):
                     classic=snap["confinement"] == "classic",
                 )
             )
-        if not matching_snaps:
-            emit.debug(f"Snap {name} not installed on the system, not injecting.")
-        return len(matching_snaps) >= 1
+        return True
+
+    @final
+    def _setup_build_snaps(self) -> None:
+        """Collect and enqueue build snaps for reuse from the host."""
+        if not self._services.get("project").is_configured:
+            emit.debug(
+                "Cannot enqueue build snaps because the project is not configured."
+            )
+            return
+
+        candidates: list[str] = []
+        for part in self._project.parts.values():
+            candidates.extend(part.get("build-snaps", []))
+        candidates.extend(self._app_build_snap_candidates())
+        # Dedupe while preserving order.
+        candidates = list(dict.fromkeys(candidates))
+        for candidate in candidates:
+            if self.enqueue_build_snap(candidate):
+                emit.progress(
+                    f"Using build snap {candidate!r} from the host.",
+                    permanent=True,
+                )
+
+    def _app_build_snap_candidates(self) -> list[str]:
+        """Get a list of snaps to be installed in the build environment.
+
+        Applications should override this method to define additional snaps to be
+        installed in the build environment.
+        """
+        return []
+
+    def enqueue_build_snap(self, name: str) -> bool:
+        """Enqueue a build snap to be injected from the host."""
+        if not self._host_arch_matches_build_on():
+            emit.debug(
+                f"Not injecting build-snap {name!r} because the host "
+                "architecture does not match the build-on architecture."
+            )
+            return False
+        try:
+            snap_pkg = SnapPackage(name)
+            store_info = snap_pkg.get_store_snap_info() or {}
+            target_channel = snap_pkg.get_effective_channel() or normalize_channel(
+                store_info.get("channel", "")
+            )
+            host_channel = snap_pkg.get_current_channel()
+        except SnapUnavailable:
+            emit.debug(
+                f"Not injecting build-snap {name!r} because it is not "
+                "available in the store."
+            )
+            return False
+        except SnapInvalidFormat as exc:
+            emit.debug(
+                f"Not injecting build-snap {name!r} because it is not a "
+                f"valid snap spec ({exc!r})."
+            )
+            return False
+        except (OSError, PackagesError) as exc:
+            emit.debug(
+                f"Not injecting build-snap {name!r} because querying snapd "
+                f"failed ({exc!r})."
+            )
+            return False
+
+        if host_channel != target_channel:
+            if not snap_pkg.installed:
+                emit.debug(
+                    f"Not injecting build-snap {name!r} because it is not "
+                    "installed on the host."
+                )
+            elif host_channel:
+                emit.debug(
+                    f"Not injecting build-snap {name!r} because it tracks "
+                    f"{host_channel!r} on the host, but the build targets "
+                    f"{target_channel!r}."
+                )
+            else:
+                emit.debug(
+                    f"Not injecting build-snap {name!r} because the host's "
+                    "copy has no tracking info."
+                )
+            return False
+
+        return self.enqueue_snap_injection(snap_pkg.name)
 
     @contextlib.contextmanager
     def instance(
