@@ -35,6 +35,9 @@ Bug fixes
   validation error instead of an internal error.
 - ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
   a ``docs_url``.
+- Snaps registered with ``ProviderService.register_snap()`` and no channel are now
+  installed from the store instead of injected from the host when the host
+  architecture doesn't match the build-on architecture.
 - A project whose ``adopt-info`` key names a part that isn't defined in ``parts``
   now raises a validation error.
 
