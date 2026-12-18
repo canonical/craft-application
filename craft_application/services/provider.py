@@ -217,6 +217,20 @@ class ProviderService(base.AppService):
             return matching[0].get("tracking-channel")
         return None
 
+    def _enqueue_base_snap(
+        self, snap: dict[str, Any], snap_list: list[dict[str, Any]]
+    ) -> None:
+        """Enqueue a snap's base snap.
+
+        :param snap: The snap whose base should be injected.
+        :param snap_list: The snaps available on the host.
+        """
+        base_name = snap.get("base")
+        matching_base_snaps = [s for s in snap_list if s["name"] == base_name]
+        installing_base = [base for base in self.snaps if base.name == base_name]
+        if base_name and matching_base_snaps and not installing_base:
+            self.snaps.append(Snap(name=base_name, channel=None))
+
     def enqueue_snap_injection(self, name: str, *, include_base: bool = True) -> bool:
         """Try to inject a snap from the host system.
 
@@ -232,16 +246,8 @@ class ProviderService(base.AppService):
         snap_list = cast(list[dict[str, Any]], snap_http.list().result)
         matching_snaps = [s for s in snap_list if s["name"] == name]
         for snap in matching_snaps:
-            # Must inject the base before the app or snapd will download the base.
             if include_base:
-                matching_base_snaps = [
-                    s for s in snap_list if s["name"] == snap.get("base")
-                ]
-                installing_base = [
-                    base for base in self.snaps if base.name == snap.get("base")
-                ]
-                if matching_base_snaps and not installing_base:
-                    self.snaps.append(Snap(name=snap["base"], channel=None))
+                self._enqueue_base_snap(snap, snap_list)
 
             self.snaps.append(
                 Snap(
