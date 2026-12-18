@@ -26,7 +26,6 @@ from unittest.mock import MagicMock, Mock, call
 
 import pytest
 import pytest_mock
-import requests
 from craft_application import application, errors, models, services
 from craft_application.commands import source_store
 from craft_application.commands.source_store import (
@@ -42,17 +41,22 @@ from craft_application.commands.source_store import (
     flatten_buildsets,
 )
 from craft_application.errors import UserAlreadyLoggedInError
+from craft_application.services.sourcestore.auth import (
+    get_publisher_gateway_url,
+    get_store_login_url,
+)
 from craft_application.services.sourcestore.source_store_service import (
-    DEFAULT_PACKAGES,
     DEFAULT_PERMISSIONS,
     DEFAULT_TTL,
     SourceStoreService,
 )
-from craft_application.util import get_hostname
 from craft_application.util.cli import format_timestamp
 from craft_cli.pytest_plugin import RecordingEmitter
-from craft_store.creds import DeveloperToken
-from craft_store.errors import CredentialsAlreadyAvailable, StoreServerError
+from craft_store.endpoints import Package
+from craft_store.errors import (
+    UbuntuOneCredentialsError,
+    UbuntuOneOtpRequiredError,
+)
 from craft_store.models import Plane
 from craft_store.publisher import (
     BinaryRelease,
@@ -219,12 +223,23 @@ def get_login_command_args() -> Callable[
     return get_args
 
 
+FAKE_U1_MACAROONS = '{"r": "root", "d": "discharge"}'
+
+
 @pytest.fixture
-def patched_ubuntu_one_sso_client(
+def patched_login_with(
     mocker: pytest_mock.MockFixture,
+    source_store: SourceStoreService,
 ) -> pytest_mock.MockType:
+    """Patch the Ubuntu One login to store fake macaroons, like the real one."""
+
+    def fake_login_with(*args: Any, store_auth: Any, **kwargs: Any) -> None:
+        store_auth.set_credentials(FAKE_U1_MACAROONS, force=True)
+
     return mocker.patch(
-        "craft_application.services.sourcestore.source_store_service.get_store_client"
+        "craft_application.services.sourcestore.source_store_service.UbuntuOneLogin.login_with",
+        autospec=True,
+        side_effect=fake_login_with,
     )
 
 
@@ -242,15 +257,16 @@ def patched_prompt_login(
     mocker: pytest_mock.MockFixture,
 ) -> pytest_mock.MockType:
     return mocker.patch(
-        "craft_application.services.sourcestore.source_store_service.prompt_login"
+        "craft_application.services.sourcestore.source_store_service.prompt_login",
+        return_value=("test-email", "test-password"),
     )
 
 
 def test_login_raises_if_credentials_are_available(
-    mocker: pytest_mock.MockFixture,
     get_login_command_args: Callable[[], argparse.Namespace],
     login_command: LoginCommand,
     source_store: SourceStoreService,
+    patched_login_with: pytest_mock.MockType,
 ) -> None:
     source_store._credential_storage.set_credentials("Fake credentials")
     with pytest.raises(UserAlreadyLoggedInError) as exc:
@@ -260,89 +276,91 @@ def test_login_raises_if_credentials_are_available(
         exc.value.resolution
         == f"Logout using the '{source_store._app.name} logout' command before proceeding."
     )
+    patched_login_with.assert_not_called()
 
 
-def test_login_prompts_for_username_and_password(
-    mocker: pytest_mock.MockFixture,
-    patched_ubuntu_one_sso_client: pytest_mock.MockType,
+def test_login_stores_ubuntu_one_macaroons(
     get_login_command_args: Callable[[], argparse.Namespace],
     login_command: LoginCommand,
+    source_store: SourceStoreService,
     patched_prompt_login: pytest_mock.MockType,
+    patched_login_with: pytest_mock.MockType,
 ) -> None:
-    fake_email, fake_password = "test-email", "test-password"
-    patched_prompt_login.return_value = (fake_email, fake_password)
-    patched_ubuntu_one_sso_client.return_value.request.return_value.json.return_value = DeveloperToken(
-        macaroon="test-dev-token"
-    ).marshal()
     login_command.run(get_login_command_args())
-    patched_prompt_login.assert_called()
-    patched_ubuntu_one_sso_client.assert_called()
-    patched_ubuntu_one_sso_client.return_value.login.assert_called_with(
-        email=fake_email,
-        password=fake_password,
-        ttl=DEFAULT_TTL,
-        packages=DEFAULT_PACKAGES,
+
+    patched_prompt_login.assert_called_once_with()
+    patched_login_with.assert_called_once_with(
+        "test-email",
+        "test-password",
+        base_url=get_publisher_gateway_url(),
+        login_url=get_store_login_url(),
+        application_name=source_store._credential_storage.application_name,
+        store_auth=source_store._credential_storage,
         permissions=DEFAULT_PERMISSIONS,
-        description=f"{login_command._app.name}@{get_hostname()}",
+        packages=None,
+        ttl=DEFAULT_TTL,
     )
+    assert source_store._credential_storage.get_credentials() == FAKE_U1_MACAROONS
+
+
+def test_login_with_packages_and_permissions(
+    source_store: SourceStoreService,
+    patched_prompt_login: pytest_mock.MockType,
+    patched_login_with: pytest_mock.MockType,
+) -> None:
+    source_store.login(
+        ttl=60,
+        packages=[Package(package_name="my-rock", package_type="rock")],
+        permissions=["package-view"],
+    )
+
+    assert patched_login_with.call_args.kwargs["packages"] == [
+        {"type": "rock", "name": "my-rock"}
+    ]
+    assert patched_login_with.call_args.kwargs["permissions"] == ["package-view"]
+    assert patched_login_with.call_args.kwargs["ttl"] == 60
 
 
 def test_login_prompts_for_otp_if_required(
-    mocker: pytest_mock.MockFixture,
-    patched_ubuntu_one_sso_client: pytest_mock.MockType,
     get_login_command_args: Callable[[], argparse.Namespace],
     login_command: LoginCommand,
+    source_store: SourceStoreService,
     patched_prompt: pytest_mock.MockType,
     patched_prompt_login: pytest_mock.MockType,
+    patched_login_with: pytest_mock.MockType,
 ) -> None:
-    fake_email, fake_password = "test-email", "test-password"
-    patched_prompt_login.return_value = (fake_email, fake_password)
+    fake_login_with = patched_login_with.side_effect
 
-    fake_server_error = StoreServerError(requests.Response())
-    fake_server_error.error_list._error_list.append(
-        {
-            "code": "twofactor-required",
-            "message": "cannot log in without OTP code",
-        }
-    )
-    patched_ubuntu_one_sso_client.return_value.login.side_effect = [
-        fake_server_error,
-        "macaroon",
-    ]
-    patched_ubuntu_one_sso_client.return_value.request.return_value.json.return_value = DeveloperToken(
-        macaroon="test-dev-token"
-    ).marshal()
-    test_otp_response = "test-otp"
-    patched_prompt.return_value = test_otp_response
+    def login_with_otp(*args: Any, otp: str | None = None, **kwargs: Any) -> None:
+        if otp is None:
+            raise UbuntuOneOtpRequiredError
+        fake_login_with(*args, **kwargs)
+
+    patched_login_with.side_effect = login_with_otp
+    patched_prompt.return_value = "test-otp"
+
     login_command.run(get_login_command_args())
-    patched_prompt_login.assert_called()
-    patched_ubuntu_one_sso_client.assert_called()
-    patched_ubuntu_one_sso_client.return_value.login.assert_has_calls(
-        [
-            call(
-                description=f"{login_command._app.name}@{get_hostname()}",
-                email=fake_email,
-                password=fake_password,
-                ttl=DEFAULT_TTL,
-                packages=DEFAULT_PACKAGES,
-                permissions=DEFAULT_PERMISSIONS,
-            ),
-            call(
-                description=f"{login_command._app.name}@{get_hostname()}",
-                email=fake_email,
-                password=fake_password,
-                otp=test_otp_response,
-                ttl=DEFAULT_TTL,
-                packages=DEFAULT_PACKAGES,
-                permissions=DEFAULT_PERMISSIONS,
-            ),
-        ]
-    )
-    patched_prompt.assert_called_with("Second-factor auth: ")
 
-    # credentials should be stored after successful login
-    with pytest.raises(CredentialsAlreadyAvailable):
-        login_command._services.source_store._credential_storage.ensure_no_credentials()
+    patched_prompt.assert_called_once_with("Second-factor auth: ")
+    assert patched_login_with.call_count == 2
+    assert "otp" not in patched_login_with.call_args_list[0].kwargs
+    assert patched_login_with.call_args_list[1].kwargs["otp"] == "test-otp"
+    assert source_store._credential_storage.get_credentials() == FAKE_U1_MACAROONS
+
+
+def test_login_wrong_credentials(
+    source_store: SourceStoreService,
+    patched_prompt_login: pytest_mock.MockType,
+    patched_login_with: pytest_mock.MockType,
+) -> None:
+    patched_login_with.side_effect = UbuntuOneCredentialsError(
+        "Bad credentials", error_code="invalid-credentials"
+    )
+
+    with pytest.raises(UbuntuOneCredentialsError):
+        source_store.login()
+
+    source_store._credential_storage.ensure_no_credentials()
 
 
 @pytest.fixture
@@ -361,28 +379,22 @@ def get_logout_command_args() -> Callable[
 def test_logout_clears_credentials(
     logout_command: LogoutCommand,
     get_logout_command_args: Callable[[], argparse.Namespace],
-    patched_ubuntu_one_sso_client: pytest_mock.MockType,
 ) -> None:
-    """Both SSO and developer token should be removed on logout."""
     logout_command._services.source_store._credential_storage.set_credentials(
         "test-credentials"
     )
     logout_command.run(get_logout_command_args())
 
-    patched_ubuntu_one_sso_client.return_value.logout.assert_called()
-    # checking if credentials were removed
     logout_command._services.source_store._credential_storage.ensure_no_credentials()
 
 
-def test_logout_clears_login_credentials_anyway(
+def test_logout_without_credentials(
     logout_command: LogoutCommand,
     get_logout_command_args: Callable[[], argparse.Namespace],
-    patched_ubuntu_one_sso_client: pytest_mock.MockType,
 ) -> None:
     logout_command.run(get_logout_command_args())
 
-    # logout should be called even if there are no credentials
-    patched_ubuntu_one_sso_client.return_value.logout.assert_called()
+    logout_command._services.source_store._credential_storage.ensure_no_credentials()
 
 
 def get_buildsets_command_args(
