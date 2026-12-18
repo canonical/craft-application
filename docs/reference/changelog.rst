@@ -23,6 +23,8 @@ Services
 
 - The ``lp-test`` testing backend now passes OpenStack application credentials as
   ``clouds.yaml`` content to Spread.
+- The provider service injects build snaps from the host into the build environment
+  when the host already has the snap installed from the target channel.
 
 Bug fixes
 =========
