@@ -7,10 +7,10 @@ description: |
 
 platforms:
   platform1:
-    build-on: amd64
+    build-on: [amd64, arm64]
     build-for: riscv64
   platform2:
-    build-on: amd64
+    build-on: [amd64, arm64]
     build-for: s390x
 
 parts:

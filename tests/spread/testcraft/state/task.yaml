@@ -1,5 +1,8 @@
 summary: test the state service
 
+systems:
+  - -ubuntu-20.04-64 # Slow cold LXD 4.0/beta container setup can hit 15m kill-timeout.
+
 execute: |
   testcraft state > output.txt 2>&1
 
