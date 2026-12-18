@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 _DEFAULT_SERVICES = {
     "build_plan": "BuildPlanService",
     "config": "ConfigService",
+    "extension": "ExtensionService",
     "fetch": "FetchService",
     "init": "InitService",
     "lifecycle": "LifecycleService",
@@ -79,6 +80,7 @@ class ServiceFactory:
         # This does not need any new types added as the ``__getattr__`` method is
         # deprecated and we should encourage using ``get()`` instead.
         config: services.ConfigService
+        extension: services.ExtensionService
         fetch: services.FetchService
         init: services.InitService
         lifecycle: services.LifecycleService
@@ -170,6 +172,11 @@ class ServiceFactory:
     @overload
     @classmethod
     def get_class(
+        cls, name: Literal["extension", "ExtensionService", "ExtensionClass"]
+    ) -> type[services.ExtensionService]: ...
+    @overload
+    @classmethod
+    def get_class(
         cls, name: Literal["fetch", "FetchService", "FetchClass"]
     ) -> type[services.FetchService]: ...
     @overload
@@ -256,6 +263,8 @@ class ServiceFactory:
     def get(self, service: Literal["build_plan"]) -> BuildPlanService: ...
     @overload
     def get(self, service: Literal["config"]) -> services.ConfigService: ...
+    @overload
+    def get(self, service: Literal["extension"]) -> services.ExtensionService: ...
     @overload
     def get(self, service: Literal["fetch"]) -> services.FetchService: ...
     @overload

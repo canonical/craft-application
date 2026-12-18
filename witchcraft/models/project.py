@@ -34,4 +34,12 @@ class Component(models.CraftBaseModel):
 class Project(models.Project):
     """Witchcraft project definition."""
 
+    extensions: list[str] | None = None
+    """The extensions to apply to the project.
+
+    The project service removes this key once the extensions are applied, so it only
+    appears in the schema of the project file. Unknown names are reported by the
+    extension service.
+    """
+
     components: dict[str, Component] | None = None

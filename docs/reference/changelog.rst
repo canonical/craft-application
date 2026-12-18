@@ -35,6 +35,8 @@ Bug fixes
   validation error instead of an internal error.
 - ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
   a ``docs_url``.
+- A project whose ``adopt-info`` key names a part that isn't defined in ``parts``
+  now raises a validation error.
 - When the tests use the ``craft`` backend, the ``test`` command now stops before
   packing with a clear error if ``spread/.extension`` is missing or isn't executable,
   instead of letting Spread fail to allocate the test instance.
