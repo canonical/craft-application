@@ -136,15 +136,19 @@ class ProviderService(base.AppService):
         if self._install_snap:
             self._setup_snaps()
 
+    def _host_arch_matches_build_on(self) -> bool:
+        """Whether the host architecture matches the configured build-on."""
+        build_on = self._services.get("config").get("build_on")
+        return not build_on or (
+            build_on == craft_platforms.DebianArchitecture.from_host().value
+        )
+
     def _setup_snaps(self) -> None:
         """Set up the app snap to be installed in the build environment."""
         snap_injected = False
         is_snappy = util.is_running_from_snap(self._app.name)
 
-        build_on = self._services.get("config").get("build_on")
-        host_arch_matches = not build_on or (
-            build_on == craft_platforms.DebianArchitecture.from_host().value
-        )
+        host_arch_matches = self._host_arch_matches_build_on()
 
         for requested in _REQUESTED_SNAPS.values():
             if requested.channel is None and not host_arch_matches:
