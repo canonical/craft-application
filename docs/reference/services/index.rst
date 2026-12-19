@@ -29,3 +29,4 @@ Service factory API documentation
     package
     project
     linter
+    extension
