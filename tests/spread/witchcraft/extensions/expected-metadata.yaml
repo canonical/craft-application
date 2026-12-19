@@ -1,0 +1,6 @@
+name: extensions
+version: '1.0'
+components:
+  vial:
+    summary: A magical vial
+    version: '1.0'

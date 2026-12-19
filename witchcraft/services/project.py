@@ -26,6 +26,24 @@ class ProjectService(project.ProjectService):
     """A service for handling access to the project."""
 
     @override
+    def _app_preprocess_project(
+        self,
+        project: dict[str, Any],
+        *,
+        build_on: str,
+        build_for: str,
+        platform: str,
+    ) -> None:
+        """Apply extensions to the project."""
+        extension_service = self._services.get("extension")
+        extension_service.apply_extensions(
+            project,
+            extension_service.get_declared_extensions(project),
+            project_root=self.resolve_project_file_path().parent,
+            platform=platform,
+        )
+
+    @override
     def _create_project_vars(self, project: dict[str, Any]) -> ProjectVarInfo:
         """Create the project variables.
 

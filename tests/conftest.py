@@ -173,6 +173,7 @@ def fake_base(request: pytest.FixtureRequest):
 def reset_services():
     yield
     service_factory.ServiceFactory.reset()
+    services.ExtensionService.reset()
 
 
 @pytest.fixture
