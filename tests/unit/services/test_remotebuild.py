@@ -358,6 +358,42 @@ def test_create_new_recipe(remote_build_service, mock_lp_project):
 
 
 @pytest.mark.parametrize(
+    ("content", "details"),
+    [
+        pytest.param(
+            b'Cannot find Git reference "/~me/+git/my-repo/+ref/main".',
+            'Cannot find Git reference "/~me/+git/my-repo/+ref/main".',
+            id="with-reason",
+        ),
+        pytest.param(b"", None, id="empty-body"),
+    ],
+)
+def test_create_new_recipe_bad_request(
+    remote_build_service, mock_lp_project, content, details
+):
+    """A recipe Launchpad refuses is a remote build error, not an internal error."""
+    remote_build_service._lp_project = mock_lp_project
+    remote_build_service.RecipeClass = mock.Mock()
+    bad_request = lazr.restfulclient.errors.BadRequest(
+        mock.Mock(status=400, items=list), content
+    )
+    remote_build_service.RecipeClass.new.side_effect = bad_request
+    repo = mock.Mock(
+        git_https_url="https://localhost/~me/some-project/+git/my-repo",
+        private=False,
+    )
+
+    with pytest.raises(errors.RemoteBuildError) as exc_info:
+        remote_build_service._new_recipe("test-recipe", repo)
+
+    assert exc_info.value.args[0] == (
+        "Launchpad could not create the recipe 'test-recipe'."
+    )
+    assert exc_info.value.details == details
+    assert exc_info.value.__cause__ is bad_request
+
+
+@pytest.mark.parametrize(
     ("archs", "expected_archs"),
     [
         (None, None),
