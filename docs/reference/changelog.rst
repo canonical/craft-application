@@ -18,9 +18,18 @@ Changelog
 7.6.0 (unreleased)
 ------------------
 
+Commands
+========
+
+- Add the optional ``extensions`` and ``expand-extensions`` commands. Applications
+  add them with ``get_extensions_command_group()``.
+
 Services
 ========
 
+- Add the :ref:`reference-ExtensionService` and the ``Extension`` base class, so
+  applications can share one extension mechanism. Experimental extensions are
+  enabled with the new ``enable_experimental_extensions`` configuration option.
 - The ``lp-test`` testing backend now passes OpenStack application credentials as
   ``clouds.yaml`` content to Spread.
 
@@ -45,6 +54,7 @@ Documentation
 =============
 
 - Add a :ref:`explanation-build-slices` explanation.
+- Add a :ref:`reference-ExtensionService` reference.
 
 For a complete list of commits, check out the `7.6.0`_ release on GitHub.
 
