@@ -1,5 +1,8 @@
 :tocdepth: 2
 
+.. meta::
+    :description: Release history and notable changes in Craft Application.
+
 *********
 Changelog
 *********
@@ -27,6 +30,8 @@ Services
 Bug fixes
 =========
 
+- Remote build recovery now finds repositories within their Launchpad project
+  (`#621 <https://github.com/canonical/craft-application/issues/621>`_).
 - The ``--use-lxd`` option now takes priority over ``CRAFT_BUILD_ENVIRONMENT=host``.
 - Download progress bars from the ``RequestService`` now show their sizes in bytes.
 - When a remote build can't create its Launchpad repository, the original error is
