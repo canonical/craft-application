@@ -40,6 +40,9 @@ Bug fixes
   architecture doesn't match the build-on architecture.
 - A project whose ``adopt-info`` key names a part that isn't defined in ``parts``
   now raises a validation error.
+- When the tests use the ``craft`` backend, the ``test`` command now stops before
+  packing with a clear error if ``spread/.extension`` is missing or isn't executable,
+  instead of letting Spread fail to allocate the test instance.
 
 Documentation
 =============
