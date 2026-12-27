@@ -1,0 +1,17 @@
+name: extensions
+base: ubuntu@24.04
+platforms:
+  platform-independent:
+    build-on: [amd64, arm64, ppc64el, s390x, riscv64]
+    build-for: [all]
+
+version: "1.0"
+extensions: [potion]
+
+components:
+  vial:
+    version: "1.0"
+
+parts:
+  my-part:
+    plugin: nil

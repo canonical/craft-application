@@ -1,0 +1,41 @@
+summary: test applying extensions
+
+prepare: |
+  . /etc/os-release
+  sed -i  "s/base: ubuntu@24.04/base: ubuntu@${VERSION_ID}/" witchcraft.yaml
+
+execute: |
+  # The original project doesn't have what the extension adds, so the checks
+  # below can only pass if the extension was applied.
+  NOMATCH "potion.brewing:" < witchcraft.yaml
+  NOMATCH "^title:" < witchcraft.yaml
+  MATCH "^extensions:" < witchcraft.yaml
+
+  # The extension commands list and expand the extensions.
+  witchcraft extensions | MATCH "^potion "
+  witchcraft expand-extensions > expanded.yaml
+  MATCH "potion.brewing:" < expanded.yaml
+  MATCH "^title: Potion Cauldron" < expanded.yaml
+  NOMATCH "^extensions:" < expanded.yaml
+
+  witchcraft pack --ignore=unmaintained --destructive-mode
+
+  mkdir output
+  tar --extract --file extensions-1.0-platform-independent.witchcraft --directory output
+
+  # The extension's new part ran.
+  MATCH "bubbling" < output/potion.txt
+
+  # The extension's root and component snippets were applied.
+  sed -i '/^craft-application-version:/d' output/metadata.yaml
+  if ! diff output/metadata.yaml expected-metadata.yaml; then
+    echo "Unexpected metadata."
+    exit 1
+  fi
+
+restore: |
+  rm -f *.witchcraft
+  rm -rf output
+  rm -f expanded.yaml
+
+  witchcraft clean --destructive-mode
