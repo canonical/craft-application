@@ -187,7 +187,10 @@ class Project(base.CraftBaseModel):
 
     adopt_info: str | None = pydantic.Field(
         default=None,
-        description="Selects a part to inherit metadata from.",
+        description=(
+            "Selects a part to inherit metadata from. It must be the name of a part "
+            "in the project."
+        ),
         examples=["foo-part"],
     )
 
@@ -328,6 +331,16 @@ class Project(base.CraftBaseModel):
         if not self.build_base:
             raise ValueError(f"A build-base is required if base is {self.base!r}")
 
+        return self
+
+    @pydantic.model_validator(mode="after")
+    def _validate_adopt_info_part(self) -> Self:
+        """Validate that adopt-info names a part of the project."""
+        if self.adopt_info and self.adopt_info not in self.parts:
+            raise ValueError(
+                f"'adopt-info' refers to part {self.adopt_info!r}, "
+                "which isn't defined in 'parts'"
+            )
         return self
 
     @classmethod

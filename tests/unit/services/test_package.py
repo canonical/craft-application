@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 def fake_project_dict(request, fake_project_yaml: str):
     """Drop fields and add adopt-info to the project file."""
     data = util.safe_yaml_load(fake_project_yaml)
-    data["adopt-info"] = "part1"
+    data["adopt-info"] = "some-part"
 
     # delete fields from project
     for field in getattr(request, "param", []):
@@ -221,6 +221,8 @@ def test_needs_packing_false_when_no_parts(
     service = MultiArtifactPackageService(
         app_metadata, fake_services, artifacts={None: artifact_path}
     )
+    # adopt-info must name a part, so it goes with the parts.
+    fake_project.adopt_info = None
     fake_project.parts = {}
 
     assert service.needs_packing(None) is False
