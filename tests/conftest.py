@@ -173,6 +173,7 @@ def fake_base(request: pytest.FixtureRequest):
 def reset_services():
     yield
     service_factory.ServiceFactory.reset()
+    services.ExtensionService.reset()
 
 
 @pytest.fixture
@@ -394,7 +395,10 @@ def fake_project_service_class(fake_project_dict) -> type[services.ProjectServic
             self._platform = next(iter(value.platforms))
             self._build_for = value.platforms[self._platform].build_for[0]
             self._project_vars = craft_parts.ProjectVarInfo.unmarshal(
-                {"a": craft_parts.ProjectVar(value="foo").marshal()}
+                {
+                    "a": craft_parts.ProjectVar(value="foo").marshal(),
+                    "version": craft_parts.ProjectVar(value=value.version).marshal(),
+                }
             )
 
         @override

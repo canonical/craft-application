@@ -35,6 +35,7 @@ def test_get_grammar_aware_part_keywords():
         "disable-parallel",
         "after",
         "overlay-packages",
+        "overlay-recommended-packages",
         "stage-snaps",
         "stage-packages",
         "build-snaps",

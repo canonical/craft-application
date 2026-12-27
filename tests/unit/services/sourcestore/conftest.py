@@ -63,7 +63,7 @@ def source_store(
     fake_services: services.ServiceFactory, fake_sourcestore_service_class
 ) -> SourceStoreService:
     services.ServiceFactory.register("source_store", fake_sourcestore_service_class)
-    return cast(SourceStoreService, fake_services.get("source_store"))
+    return fake_services.get("source_store")
 
 
 @pytest.fixture

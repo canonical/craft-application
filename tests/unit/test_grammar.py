@@ -17,6 +17,7 @@
 
 import pydantic
 import pytest
+from craft_application import grammar
 from craft_application.models.grammar import (
     GrammarAwareProject,
     _GrammarAwarePart,
@@ -58,6 +59,15 @@ from craft_application.models.grammar import (
         (
             {
                 "build-slices": ["A", "B"],
+            }
+        ),
+        (
+            {
+                "overlay-recommended-packages": [
+                    "common-pkg",
+                    {"to amd64": ["grub-pc", "grub2-common"]},
+                    {"to arm64": ["grub-efi-arm64-signed"]},
+                ],
             }
         ),
         (
@@ -116,6 +126,11 @@ def test_grammar_aware_part(part):
         (
             {
                 "parse-info": {"K": "L"},
+            }
+        ),
+        (
+            {
+                "overlay-recommended-packages": [None, "H"],
             }
         ),
     ],
@@ -262,3 +277,34 @@ def test_grammar_aware_project_error(project):
     """Test the grammar-aware project should be able to report error."""
     with pytest.raises(pydantic.ValidationError):
         GrammarAwareProject.validate_grammar(project)
+
+
+@pytest.mark.parametrize(
+    ("target_arch", "expected_packages"),
+    [
+        ("amd64", ["common-pkg", "grub-pc", "grub2-common"]),
+        ("arm64", ["common-pkg", "grub-efi-arm64-signed"]),
+        ("riscv64", ["common-pkg"]),
+    ],
+)
+def test_process_parts_overlay_recommended_packages(target_arch, expected_packages):
+    """Test grammar processing for overlay-recommended-packages preserves lists."""
+    parts = {
+        "packages": {
+            "plugin": "nil",
+            "overlay-recommended-packages": [
+                "common-pkg",
+                {"to amd64": ["grub-pc", "grub2-common"]},
+                {"to arm64": ["grub-efi-arm64-signed"]},
+            ],
+        }
+    }
+
+    processed = grammar.process_parts(
+        parts_yaml_data=parts,
+        arch="amd64",
+        target_arch=target_arch,
+        platform_ids=set(),
+    )
+
+    assert processed["packages"]["overlay-recommended-packages"] == expected_packages

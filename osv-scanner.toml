@@ -7,3 +7,13 @@ reason = "python-apt is a transitive dependency pulled in as Ubuntu system tooli
 id = "GHSA-rp8m-h266-53jh"
 ignoreUntil = 2027-01-01
 reason = "python-apt is a transitive dependency pulled in as Ubuntu system tooling; not exploitable in this library's usage."
+
+# soupsieve is only pulled in by the docs Sphinx stack. The fixed releases require
+# Python >=3.11.5, so the resolver keeps 2.10 for the project's Python 3.10 support.
+[[PackageOverrides]]
+name = "soupsieve"
+version = "2.10"
+ecosystem = "PyPI"
+vulnerability.ignore = true
+effectiveUntil = 2027-01-01
+reason = "No fixed soupsieve release supports Python <3.11.5; docs-only dependency."

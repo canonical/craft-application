@@ -30,6 +30,7 @@ _NON_SCALAR_VALUES = [
     "source-submodules",
     "after",
     "overlay-packages",
+    "overlay-recommended-packages",
     "build-attributes",
     "permissions",
     "build-environment",

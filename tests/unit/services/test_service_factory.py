@@ -263,7 +263,7 @@ def test_mandatory_adoptable_field(
         mandatory_adoptable_fields=["license"],
     )
     fake_project.license = None
-    fake_project.adopt_info = "partname"
+    fake_project.adopt_info = "some-part"
 
     factory = services.ServiceFactory(app_metadata)
     factory.update_kwargs("project", project_dir=fake_project_file.parent)

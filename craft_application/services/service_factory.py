@@ -36,10 +36,12 @@ if TYPE_CHECKING:
     from craft_application.application import AppMetadata
     from craft_application.services.buildplan import BuildPlanService
     from craft_application.services.project import ProjectService
+    from craft_application.services.sourcestore import SourceStoreService
 
 _DEFAULT_SERVICES = {
     "build_plan": "BuildPlanService",
     "config": "ConfigService",
+    "extension": "ExtensionService",
     "fetch": "FetchService",
     "init": "InitService",
     "lifecycle": "LifecycleService",
@@ -78,6 +80,7 @@ class ServiceFactory:
         # This does not need any new types added as the ``__getattr__`` method is
         # deprecated and we should encourage using ``get()`` instead.
         config: services.ConfigService
+        extension: services.ExtensionService
         fetch: services.FetchService
         init: services.InitService
         lifecycle: services.LifecycleService
@@ -89,6 +92,7 @@ class ServiceFactory:
         state: services.StateService
         testing: services.TestingService
         linter: services.LinterService
+        source_store: SourceStoreService
 
     def __init__(self, app: AppMetadata) -> None:
         self.app = app
@@ -168,6 +172,11 @@ class ServiceFactory:
     @overload
     @classmethod
     def get_class(
+        cls, name: Literal["extension", "ExtensionService", "ExtensionClass"]
+    ) -> type[services.ExtensionService]: ...
+    @overload
+    @classmethod
+    def get_class(
         cls, name: Literal["fetch", "FetchService", "FetchClass"]
     ) -> type[services.FetchService]: ...
     @overload
@@ -222,6 +231,11 @@ class ServiceFactory:
     ) -> type[services.LinterService]: ...
     @overload
     @classmethod
+    def get_class(
+        cls, name: Literal["source_store", "SourceStoreService", "SourceStoreClass"]
+    ) -> type[SourceStoreService]: ...
+    @overload
+    @classmethod
     def get_class(cls, name: str) -> type[services.AppService]: ...
     @classmethod
     def get_class(cls, name: str) -> type[services.AppService]:
@@ -250,6 +264,8 @@ class ServiceFactory:
     @overload
     def get(self, service: Literal["config"]) -> services.ConfigService: ...
     @overload
+    def get(self, service: Literal["extension"]) -> services.ExtensionService: ...
+    @overload
     def get(self, service: Literal["fetch"]) -> services.FetchService: ...
     @overload
     def get(self, service: Literal["init"]) -> services.InitService: ...
@@ -273,6 +289,8 @@ class ServiceFactory:
     def get(self, service: Literal["testing"]) -> services.TestingService: ...
     @overload
     def get(self, service: Literal["linter"]) -> services.LinterService: ...
+    @overload
+    def get(self, service: Literal["source_store"]) -> SourceStoreService: ...
     @overload
     def get(self, service: str) -> services.AppService: ...
     def get(self, service: str) -> services.AppService:

@@ -46,6 +46,23 @@ def real_project_service(fake_services: ServiceFactory):
 
 
 @pytest.mark.parametrize(
+    "invalid_platforms",
+    [
+        pytest.param(["amd64", "arm64"], id="list-of-platforms"),
+        pytest.param([], id="empty-list"),
+        pytest.param("amd64", id="string"),
+    ],
+)
+def test_get_platforms_rejects_non_mapping(
+    real_project_service: ProjectService, invalid_platforms: Any
+):
+    real_project_service._load_raw_project = lambda: {"platforms": invalid_platforms}
+
+    with pytest.raises(CraftValidationError):
+        real_project_service.get_platforms()
+
+
+@pytest.mark.parametrize(
     ("platforms_dict", "platform"),
     [
         *(
@@ -276,6 +293,26 @@ def test_get_platforms(
             {"all": None},
             r"input should be a valid dictionary.+'platforms.all'",
             id="invalid-short-name",
+        ),
+        pytest.param(
+            {"my-platform": "amd64"},
+            r"input should be a valid dictionary.+'platforms.my-platform'",
+            id="platform-is-string",
+        ),
+        pytest.param(
+            {"amd64": ["amd64"]},
+            r"input should be a valid dictionary.+'platforms.amd64'",
+            id="platform-is-list",
+        ),
+        pytest.param(
+            "amd64",
+            r"input should be a valid dictionary.+'platforms'",
+            id="platforms-is-string",
+        ),
+        pytest.param(
+            ["amd64"],
+            r"input should be a valid dictionary.+'platforms'",
+            id="platforms-is-list",
         ),
         pytest.param(
             {"ubuntu@26.04:riscv64": None},
@@ -763,6 +800,41 @@ def test_render_for_grammar_dict_duplicate_keys(
             build_on="riscv64",
             platform="risky",
         )
+
+
+@pytest.mark.usefixtures("enable_overlay", "fake_project_file")
+@pytest.mark.parametrize(
+    ("build_for", "expected_packages"),
+    [
+        ("amd64", ["common-pkg", "grub-pc", "grub2-common"]),
+        ("arm64", ["common-pkg", "grub-efi-arm64-signed"]),
+    ],
+)
+def test_render_for_grammar_overlay_recommended_packages(
+    real_project_service: ProjectService,
+    fake_project_dict,
+    mocker,
+    build_for,
+    expected_packages,
+):
+    project_data = copy.deepcopy(fake_project_dict)
+    project_data["parts"] = {
+        "packages": {
+            "plugin": "nil",
+            "overlay-recommended-packages": [
+                "common-pkg",
+                {"to amd64": ["grub-pc", "grub2-common"]},
+                {"to arm64": ["grub-efi-arm64-signed"]},
+            ],
+        },
+    }
+    mocker.patch.object(real_project_service, "_preprocess", return_value=project_data)
+
+    result = real_project_service.render_for(
+        build_for=build_for, build_on="amd64", platform="risky"
+    )
+
+    assert result.parts["packages"]["overlay-recommended-packages"] == expected_packages
 
 
 @pytest.mark.parametrize(

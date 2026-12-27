@@ -734,10 +734,18 @@ def test_process_lp_test_spread_file(new_dir, monkeypatch, testing_service):
             restore: '"$PROJECT_PATH"/spread/.extension backend-restore lp-test'
             prepare-each: '"$PROJECT_PATH"/spread/.extension backend-prepare-each lp-test'
             restore-each: '"$PROJECT_PATH"/spread/.extension backend-restore-each lp-test'
-            endpoint: https://lp-test-endpoint:5000/v3
-            account: user
-            key: password
-            location: lp-test-project/prodstack7
+            key: |-
+              clouds:
+                openstack:
+                  auth:
+                    auth_url: https://lp-test-endpoint:5000/v3
+                    application_credential_id: user
+                    application_credential_secret: password
+                    project_name: lp-test-project
+                  region_name: prodstack7
+                  identity_api_version: 3
+                  auth_type: v3applicationcredential
+                  interface: public
             plan: cpu4-ram8-disk10
             halt-timeout: 6h
         suites:
