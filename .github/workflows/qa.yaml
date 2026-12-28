@@ -29,6 +29,11 @@ jobs:
       lowest-python-version: "3.10"
       use-lxd: true
       pytest-markers: "not flaky"
+      extra-env-vars: |
+        STAGING_SSO_USERNAME=${{ vars.STAGING_SSO_USERNAME }}
+        STAGING_SSO_PASSWORD=$SECRET_1
+    secrets:
+      secret-1: ${{ secrets.STAGING_SSO_PASSWORD }}
   test-flaky:
     uses: canonical/starflow/.github/workflows/test-python.yaml@main
     with:

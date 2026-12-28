@@ -27,7 +27,6 @@ from craft_application.git import GitRepo
 from craft_application.services.sourcestore import SourceStoreService
 from craft_application.services.sourcestore.source_store_service import _parse_channel
 from craft_cli.pytest_plugin import RecordingEmitter
-from craft_store import creds
 from craft_store.models import Plane
 from craft_store.publisher import (
     ORIGIN_REMOTE_NAME,
@@ -88,7 +87,7 @@ def test_clone(
     emitter: RecordingEmitter,
     git_repo: MagicMock,
     default_plane: Plane | None,
-    fake_dev_token: creds.DeveloperToken,
+    fake_store_token: str,
     fake_store: Remote,
     fake_origin: Remote,
     fake_upstream: Remote,
@@ -117,7 +116,7 @@ def test_clone(
     git_repo.clone_repository.assert_called_with(
         checkout_branch=repository_branch,
         path=empty_project_dir,
-        url=f"https://{source_store.clone_user}:{fake_dev_token.macaroon}@{parsed_url.netloc}",
+        url=f"https://{source_store.clone_user}:{fake_store_token}@{parsed_url.netloc}",
     )
     git_repo_obj = git_repo.clone_repository.return_value
     git_repo_obj.set_remote_url.assert_called_with(
@@ -175,7 +174,7 @@ def test_clone_no_origin(
     emitter: RecordingEmitter,
     git_repo: MagicMock,
     default_plane: Plane | None,
-    fake_dev_token: creds.DeveloperToken,
+    fake_store_token: str,
     fake_store: Remote,
     fake_upstream: Remote,
 ) -> None:
@@ -202,7 +201,7 @@ def test_clone_no_origin(
     git_repo.clone_repository.assert_called_with(
         checkout_branch=repository_branch,
         path=empty_project_dir,
-        url=f"https://{source_store.clone_user}:{fake_dev_token.macaroon}@{parsed_url.netloc}",
+        url=f"https://{source_store.clone_user}:{fake_store_token}@{parsed_url.netloc}",
     )
     git_repo_obj = git_repo.clone_repository.return_value
     git_repo_obj.set_remote_url.assert_called_with(
@@ -233,7 +232,7 @@ def test_clone_no_upstream_and_origin(
     emitter: RecordingEmitter,
     git_repo: MagicMock,
     default_plane: Plane | None,
-    fake_dev_token: creds.DeveloperToken,
+    fake_store_token: str,
     fake_store: Remote,
 ) -> None:
     project_name = fake_project.name
@@ -256,7 +255,7 @@ def test_clone_no_upstream_and_origin(
     git_repo.clone_repository.assert_called_with(
         checkout_branch=repository_branch,
         path=empty_project_dir,
-        url=f"https://{source_store.clone_user}:{fake_dev_token.macaroon}@{parsed_url.netloc}",
+        url=f"https://{source_store.clone_user}:{fake_store_token}@{parsed_url.netloc}",
     )
     git_repo_obj = git_repo.clone_repository.return_value
     git_repo_obj.set_remote_url.assert_called_with(

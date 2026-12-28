@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+import functools
+import os
 import time
 import warnings
 from contextlib import suppress
@@ -25,18 +27,19 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 from craft_cli import emit
-from craft_store import UbuntuOneStoreClient, endpoints
+from craft_store import UbuntuOneAuth, attenuations, endpoints
 from craft_store.auth import Auth
 from craft_store.creds import DeveloperToken
 from craft_store.errors import (
     CraftStoreError,
+    CredentialsNotParseable,
     CredentialsUnavailable,
     IncorrectPlaneError,
-    StoreServerError,
 )
+from craft_store.login import UbuntuOneLogin, UbuntuOneOtpRequiredError
 from craft_store.models import MarshableModel, Plane
 from craft_store.publisher import (
     ORIGIN_REMOTE_NAME,
@@ -52,6 +55,7 @@ from craft_store.publisher import (
 from craft_application.errors import (
     CommitNotFoundInRemoteError,
     CommitWorkflowTimeoutError,
+    CraftError,
     DirtyRepositoryError,
     IncorrectPlaneSpecifiedError,
     OriginUndefinedError,
@@ -72,10 +76,8 @@ from craft_application.util import get_hostname
 
 from ._environment import ENV_VARS, get_sd_environment
 from .auth import (
-    build_user_agent,
     get_publisher_gateway_url,
     get_store_login_url,
-    get_store_url,
     prompt_login,
 )
 
@@ -89,14 +91,18 @@ INVALID_REMOTE_URL = "undefined-remote-url"
 
 DEFAULT_PACKAGES: list[endpoints.Package] = []
 DEFAULT_PERMISSIONS: list[str] = [
-    "package_access",
-    "package_manage",
-    "package_metrics",
-    "package_push",
-    "package_register",
-    "package_release",
-    "package_update",
+    attenuations.ACCOUNT_REGISTER_PACKAGE,
+    attenuations.ACCOUNT_VIEW_PACKAGES,
+    attenuations.PACKAGE_MANAGE_ACL,
+    attenuations.PACKAGE_MANAGE_METADATA,
+    attenuations.PACKAGE_MANAGE_RELEASES,
+    attenuations.PACKAGE_MANAGE_REVISIONS,
+    attenuations.PACKAGE_VIEW_METADATA,
+    attenuations.PACKAGE_VIEW_METRICS,
+    attenuations.PACKAGE_VIEW_RELEASES,
+    attenuations.PACKAGE_VIEW_REVISIONS,
 ]
+"""The publisher gateway permissions requested at login."""
 
 DEFAULT_TTL: int = int(timedelta(days=365).total_seconds())
 
@@ -106,6 +112,27 @@ class WorkflowData(MarshableModel):
 
     buildset_id: str
     channel_name: str
+
+
+def _check_environment_credentials() -> None:
+    """Reject a developer token in the credentials environment variable.
+
+    The Source Store only takes Ubuntu One credentials, exported from a login,
+    or a store token.
+    """
+    env_var = ENV_VARS.source_store_credentials
+    if not env_var or not (encoded := os.getenv(env_var)):
+        return
+    try:
+        DeveloperToken.model_validate_json(Auth.decode_credentials(encoded))
+    except CredentialsNotParseable:
+        return
+    raise CraftError(
+        f"The credentials in {env_var} are no longer supported.",
+        resolution=(
+            "Log in again and export the new credentials, or use a store token."
+        ),
+    )
 
 
 class SourceStoreService(base.AppService):
@@ -144,10 +171,32 @@ class SourceStoreService(base.AppService):
             environment_auth=ENV_VARS.source_store_credentials,
             file_fallback=self._auth_file_fallback,
         )
-        self._craft_publisher_gateway = PublisherGateway(
+        _check_environment_credentials()
+        self._craft_publisher_gateway = self._create_store_gateway()
+
+    def _create_store_auth(self) -> UbuntuOneAuth:
+        """Create the Ubuntu One auth for store requests.
+
+        On first use, ``UbuntuOneAuth`` exchanges the stored Ubuntu One
+        macaroons for a store token and saves the token in their place.
+        """
+        return UbuntuOneAuth(
+            auth=self._credential_storage,
+            api_base_url=get_publisher_gateway_url(),
+            client_description=f"{self._app.name}@{get_hostname()}",
+        )
+
+    def _create_store_gateway(self) -> PublisherGateway:
+        """Create a store client that authenticates with Ubuntu One.
+
+        This is what ``PublisherGateway.with_ubuntu_one()`` does, plus the plane,
+        which it doesn't take. The client keeps the store token after its first
+        request, so it is created again on login and logout.
+        """
+        return PublisherGateway(
             base_url=get_publisher_gateway_url(),
             namespace=self._namespace,
-            auth=self._credential_storage,
+            auth=self._create_store_auth(),
             plane=self._plane,
         )
 
@@ -356,10 +405,7 @@ class SourceStoreService(base.AppService):
             emit.debug("Credentials only support HTTPS. Skipping authentication...")
             return git_url
 
-        dev_token = DeveloperToken.model_validate_json(
-            self._credential_storage.get_credentials()
-        )
-        macaroon = dev_token.macaroon
+        macaroon = self._create_store_auth().get_token_from_keyring()
         emit.set_secrets([macaroon])
 
         return f"{prefix}{self.clone_user}:{macaroon}@{git_url[len(prefix) :]}"
@@ -569,14 +615,14 @@ class SourceStoreService(base.AppService):
         packages: list[endpoints.Package] | None = None,
         permissions: list[str] | None = None,
     ) -> None:
-        """Login into the store and store the credentials."""
+        """Log in to the store with Ubuntu One and store the credentials.
+
+        The Ubuntu One macaroons are exchanged for a store token on the first
+        store request.
+        """
         self._credential_storage.ensure_no_credentials()
 
-        store_client = get_store_client(
-            self._app.name, self._app.version, file_fallback=self._auth_file_fallback
-        )
-        desc = f"{self._app.name}@{get_hostname()}"
-        login, password = prompt_login()
+        email, password = prompt_login()
 
         if packages is None:
             packages = DEFAULT_PACKAGES
@@ -584,49 +630,33 @@ class SourceStoreService(base.AppService):
         if permissions is None:
             permissions = DEFAULT_PERMISSIONS
 
-        try:
-            store_client.login(
-                ttl=ttl,
-                email=login,
-                password=password,
-                description=desc,
-                permissions=permissions,
-                packages=packages,
-            )
-        except StoreServerError as store_error:
-            if "twofactor-required" not in store_error.error_list:
-                raise
-            otp = emit.prompt("Second-factor auth: ")
-            store_client.login(
-                ttl=ttl,
-                email=login,
-                password=password,
-                description=desc,
-                permissions=permissions,
-                packages=packages,
-                otp=otp,
-            )
-        self._get_developer_token(store_client)
-
-    def _get_developer_token(self, store_client: UbuntuOneStoreClient) -> None:
-        self._credential_storage.ensure_no_credentials()
-        dev_token_response = store_client.request(
-            "POST",
-            _get_developer_gateway_endpoint(),
-            json=endpoints.SOURCESTORE_DEVELOPER_TOKEN_ENDPOINTS.get_token_request(),
+        login = functools.partial(
+            UbuntuOneLogin.login_with,
+            email,
+            password,
+            base_url=get_publisher_gateway_url(),
+            login_url=get_store_login_url(),
+            application_name=self._credential_storage.application_name,
+            store_auth=self._credential_storage,
+            permissions=permissions,
+            packages=[
+                {"type": package.package_type, "name": package.package_name}
+                for package in packages
+            ]
+            or None,
+            ttl=ttl,
         )
-        dev_token = DeveloperToken.unmarshal(dev_token_response.json())
-
-        self._credential_storage.set_credentials(dev_token.model_dump_json())
+        try:
+            login()
+        except UbuntuOneOtpRequiredError:
+            login(otp=emit.prompt("Second-factor auth: "))
+        self._craft_publisher_gateway = self._create_store_gateway()
 
     def logout(self) -> None:
         """Remove stored credentials."""
         with suppress(CredentialsUnavailable):
             self._credential_storage.del_credentials()
-        store_client = get_store_client(
-            self._app.name, self._app.version, file_fallback=self._auth_file_fallback
-        )
-        store_client.logout()
+        self._craft_publisher_gateway = self._create_store_gateway()
 
     def get_buildsets(
         self,
@@ -800,32 +830,6 @@ class SourceStoreService(base.AppService):
         """Download file from given URL to the destination path."""
         response = self._craft_publisher_gateway.get(url=url)
         dest_path.write_bytes(response.content)
-
-
-def _get_developer_gateway_endpoint() -> str:
-    return urljoin(
-        get_publisher_gateway_url(),
-        endpoints.SOURCESTORE_DEVELOPER_TOKEN_ENDPOINTS.tokens_exchange,
-    )
-
-
-def get_store_client(
-    app_name: str,
-    app_version: str,
-    *,
-    file_fallback: bool,
-) -> UbuntuOneStoreClient:
-    """Get store client used to login and retrieve developer token."""
-    return UbuntuOneStoreClient(
-        application_name=app_name,
-        endpoints=endpoints.U1_SNAP_STORE,
-        base_url=get_store_url(),
-        auth_url=get_store_login_url(),
-        storage_base_url="",
-        user_agent=build_user_agent(app_name=app_name, version=app_version),
-        environment_auth=None,  # Currently env-based SSO auth is not supported
-        file_fallback=file_fallback,
-    )
 
 
 def _parse_channel(channel: str) -> str:

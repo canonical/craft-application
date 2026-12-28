@@ -40,7 +40,12 @@ def fake_sourcestore_service_class():
             services: services.ServiceFactory,
         ) -> None:
             super().__init__(app, services, ephemeral_credential_storage=True)
-            self._craft_publisher_gateway = Mock(spec=PublisherGateway)
+
+        def _create_store_gateway(self) -> PublisherGateway:
+            # Keep the same mock when login or logout create the client again.
+            return getattr(self, "_craft_publisher_gateway", None) or Mock(
+                spec=PublisherGateway
+            )
 
     return FakeSourceStoreService
 
