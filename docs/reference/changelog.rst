@@ -33,6 +33,8 @@ Bug fixes
   now reported instead of a misleading "Could not find repository" error.
 - A platform, or the whole ``platforms`` key, defined as a string or list now raises a
   validation error instead of an internal error.
+- When tests fail, the ``test`` command now reports Spread's exit code and command,
+  and suggests how to investigate, instead of only "Testing failed."
 - ``CancelFailedError`` now accepts a ``doc_slug``, like the other errors that take
   a ``docs_url``.
 - Snaps registered with ``ProviderService.register_snap()`` and no channel are now

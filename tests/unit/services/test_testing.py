@@ -18,6 +18,7 @@
 import dataclasses
 import pathlib
 import stat
+import subprocess
 import textwrap
 from collections.abc import Iterable
 from textwrap import dedent
@@ -933,6 +934,22 @@ def test_run_spread(
             cwd=tmp_path,
         ),
     ]
+
+
+def test_run_spread_failure(testing_service: TestingService, tmp_path, mocker):
+    mocker.patch("shutil.which", return_value="spread")
+    mocker.patch(
+        "subprocess.run",
+        side_effect=subprocess.CalledProcessError(3, ["spread"]),
+    )
+
+    with pytest.raises(CraftError, match="Testing failed.") as exc_info:
+        testing_service.run_spread(tmp_path)
+
+    assert exc_info.value.retcode == 3
+    assert exc_info.value.details is not None
+    assert "exited with code 3" in exc_info.value.details
+    assert exc_info.value.resolution
 
 
 @pytest.mark.parametrize(
