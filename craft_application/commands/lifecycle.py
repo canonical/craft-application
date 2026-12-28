@@ -705,6 +705,10 @@ class TestCommand(PackCommand):
             "The test command is experimental and subject to change without warning.",
             permanent=True,
         )
+        # Fail before packing if spread can't run the extension script.
+        testing_service.check_spread_extension(
+            pathlib.Path.cwd(), parsed_args.test_expressions
+        )
 
         build_planner = self._services.get("build_plan")
         if parsed_args.platform:
