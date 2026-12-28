@@ -40,6 +40,8 @@ Bug fixes
   architecture doesn't match the build-on architecture.
 - A project whose ``adopt-info`` key names a part that isn't defined in ``parts``
   now raises a validation error.
+- When Launchpad refuses to create a remote build's recipe, the remote build now
+  fails with Launchpad's reason instead of an internal error.
 
 Documentation
 =============
