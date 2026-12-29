@@ -40,6 +40,8 @@ Bug fixes
   architecture doesn't match the build-on architecture.
 - A project whose ``adopt-info`` key names a part that isn't defined in ``parts``
   now raises a validation error.
+- Validation errors no longer print an input value longer than 250 characters, such as
+  a whole project file, in the message. It is added to the error details instead.
 
 Documentation
 =============
