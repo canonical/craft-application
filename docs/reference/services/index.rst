@@ -25,6 +25,7 @@ Service factory API documentation
     app
     buildplan
     config
+    extension
     lifecycle
     package
     project

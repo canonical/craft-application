@@ -60,6 +60,7 @@ Sphinx
 Spread
 spread_test_example
 Starcraft
+subclassing
 subproject
 subprojects
 SVG
