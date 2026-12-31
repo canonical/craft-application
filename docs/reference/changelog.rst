@@ -40,6 +40,12 @@ Bug fixes
   architecture doesn't match the build-on architecture.
 - A project whose ``adopt-info`` key names a part that isn't defined in ``parts``
   now raises a validation error.
+- If the runtime directory isn't writable, the state directory is now created in
+  a temporary directory in the home directory instead of raising an internal
+  error.
+- A permission error when creating the state directory now raises a
+  user-facing error. It recommends checking the permissions on the default
+  location, or setting ``CRAFT_STATE_DIR`` to a writable directory.
 
 Documentation
 =============
