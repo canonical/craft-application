@@ -40,6 +40,8 @@ Bug fixes
   architecture doesn't match the build-on architecture.
 - A project whose ``adopt-info`` key names a part that isn't defined in ``parts``
   now raises a validation error.
+- ``remote-build`` now exits with a non-zero status when a build fails or is
+  cancelled for any architecture.
 
 Documentation
 =============
