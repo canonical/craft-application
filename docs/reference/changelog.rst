@@ -40,6 +40,11 @@ Bug fixes
   architecture doesn't match the build-on architecture.
 - A project whose ``adopt-info`` key names a part that isn't defined in ``parts``
   now raises a validation error.
+- With the ``esm-infra`` Ubuntu Pro service, a base in Expanded Security Maintenance is
+  no longer treated as end-of-life, so ``--ignore=unmaintained`` isn't needed.
+- The project service now receives the Ubuntu Pro services from the ``--pro`` option
+  even when it was created before the command ran. As a result, Pro builds now reject
+  a ``devel`` base or build-base, as intended.
 
 Documentation
 =============
