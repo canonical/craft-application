@@ -15,7 +15,7 @@ execute: |
   # 1994 only works on systems with an older systemd. Skip this specific
   # check on systems where it's known to fail.
   case "${SPREAD_SYSTEM}" in
-    ubuntu-20.04-64|ubuntu-22.04-64|ubuntu-24.04-64)
+    ubuntu-20.04-64|ubuntu-22.04-64|ubuntu-24.04-64|ubuntu-24.04-arm-64)
       # We didn't support any bases this far in the past.
       timedatectl set-time '1994-04-27'
       witchcraft pack |& MATCH "Cannot pack cauldron. Base '[a-z0-9.@]+' has reached end-of-life."

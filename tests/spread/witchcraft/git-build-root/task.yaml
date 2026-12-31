@@ -12,6 +12,7 @@ execute: |
   echo "I am a shared library" > /tmp/monorepo/shared/shared-lib.txt
 
   . /etc/os-release
+  arch=$(dpkg --print-architecture)
   cat > /tmp/monorepo/my-project/witchcraft.yaml << EOF
   name: my-project
   version: "1.0"
@@ -21,7 +22,7 @@ execute: |
     when the git working tree root is mounted as the build root.
   base: ubuntu@${VERSION_ID}
   platforms:
-    amd64:
+    ${arch}:
   parts:
     shared-lib:
       plugin: dump
@@ -33,7 +34,6 @@ execute: |
 
   # Verify the artifact contains the file from outside the project directory.
   mkdir /tmp/monorepo/output
-  arch=$(dpkg --print-architecture)
   tar --extract --file my-project-1.0-${arch}.witchcraft --directory /tmp/monorepo/output
   grep "I am a shared library" /tmp/monorepo/output/shared-lib.txt
 
