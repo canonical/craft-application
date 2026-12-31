@@ -919,7 +919,7 @@ requires-dist = [
     { name = "craft-archives", specifier = ">=2.2.0" },
     { name = "craft-cli", specifier = ">=3.5.0" },
     { name = "craft-grammar", specifier = ">=2.3.0" },
-    { name = "craft-parts", specifier = ">=2.37.1" },
+    { name = "craft-parts", git = "https://github.com/canonical/craft-parts.git?branch=work%2FSNAPCRAFT-898%2Fnormalize-snap-channel" },
     { name = "craft-platforms", specifier = ">=0.12.0" },
     { name = "craft-providers", specifier = ">=3.7.1" },
     { name = "craft-store", specifier = ">=3.5.0" },
@@ -1069,8 +1069,8 @@ wheels = [
 
 [[package]]
 name = "craft-parts"
-version = "2.38.3"
-source = { registry = "https://pypi.org/simple" }
+version = "2.38.4.post3+g02b7fe17"
+source = { git = "https://github.com/canonical/craft-parts.git?branch=work%2FSNAPCRAFT-898%2Fnormalize-snap-channel#02b7fe17df4b78169fb9b93d2117c3e444408f65" }
 dependencies = [
     { name = "lxml" },
     { name = "pydantic" },
@@ -1081,10 +1081,6 @@ dependencies = [
     { name = "semver" },
     { name = "tomli", marker = "python_full_version < '3.11'" },
     { name = "zstandard" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/0a/78/f755dc85cc1972ab44dc0b6e1af2fe0b4cac9d71677ac28408e1d16c3913/craft_parts-2.38.3.tar.gz", hash = "sha256:9d4c95a5c32a889d4a51ddd1242356369a1452a1ee799d18a73d9332326c9874", size = 1080733, upload-time = "2026-12-03T20:42:19.289Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/55/ea/739108edc2acff3769d2cc4842e5885204c3b124dd21b780410e346f65aa/craft_parts-2.38.3-py3-none-any.whl", hash = "sha256:6a1092674f9108d7751867bdcc1bc2c53262777429f417093c3feeaf3579fe54", size = 576457, upload-time = "2026-12-03T20:42:17.527Z" },
 ]
 
 [[package]]

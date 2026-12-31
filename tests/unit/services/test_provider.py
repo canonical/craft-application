@@ -29,6 +29,7 @@ import craft_platforms
 import craft_providers
 import pytest
 import pytest_subprocess
+import requests
 from craft_application import errors
 from craft_application.services import provider
 from craft_application.services.provider import (
@@ -39,6 +40,7 @@ from craft_application.services.provider import (
 from craft_application.services.service_factory import ServiceFactory
 from craft_application.util import ProServices, snap_config
 from craft_cli import emit
+from craft_parts.packages.errors import SnapdConnectionError
 from craft_providers import bases, lxd, multipass
 from craft_providers.actions.snap_installer import Snap
 from snap_http.types import SnapdResponse
@@ -1497,3 +1499,318 @@ def test_setup_snaps_registered_snap_snapd_unavailable(
     service.setup()
 
     assert Snap(name="core24", channel="latest/stable") in service.snaps
+
+
+def _host_snap_response(*names: str) -> SnapdResponse:
+    """A snapd list response reporting the given snaps as installed."""
+    return SnapdResponse(
+        type="fake",
+        status_code=200,
+        status="OK",
+        result=[{"name": name, "confinement": "strict"} for name in names],
+    )
+
+
+def _store_snap_payload(channel: str) -> dict[str, Any]:
+    """A minimal snapd store payload for a published snap."""
+    return {"name": "test-snap", "channel": channel, "type": "app"}
+
+
+def _local_snap_payload(tracking_channel: str) -> dict[str, Any]:
+    """A minimal snapd local payload for an installed snap."""
+    return {
+        "name": "test-snap",
+        "tracking-channel": tracking_channel,
+        "revision": "42",
+    }
+
+
+@pytest.mark.parametrize(
+    ("snap_entry", "store_channel", "host_channel"),
+    [
+        pytest.param("test-snap", "latest/stable", "latest/stable", id="unchannelled"),
+        # When the channel is 'latest', snapd reports a bare risk
+        pytest.param("test-snap", "stable", "latest/stable", id="bare-store-risk"),
+        pytest.param(
+            "test-snap@latest/candidate",
+            "latest/stable",
+            "latest/candidate",
+            id="pinned-channel",
+        ),
+        pytest.param("test-snap@edge", "latest/stable", "latest/edge", id="bare-risk"),
+    ],
+)
+def test_enqueue_build_snap_injects_when_host_tracks_target_channel(
+    provider_service,
+    mocker,
+    monkeypatch,
+    snap_entry,
+    store_channel,
+    host_channel,
+):
+    """Inject the snap when the host tracks the target channel."""
+    mocker.patch(
+        "craft_parts.packages.snaps._get_store_snap_info",
+        return_value=_store_snap_payload(store_channel),
+    )
+    mocker.patch(
+        "craft_parts.packages.snaps._get_local_snap_info",
+        return_value=_local_snap_payload(host_channel),
+    )
+    monkeypatch.setattr(
+        "snap_http.http.get",
+        mock.Mock(return_value=_host_snap_response("test-snap")),
+    )
+
+    assert provider_service.enqueue_build_snap(snap_entry)
+    assert provider_service.snaps == [
+        Snap(name="test-snap", channel=None, classic=False)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("snap_entry", "store_channel", "host_channel", "expected_debug"),
+    [
+        pytest.param(
+            "test-snap",
+            "latest/stable",
+            "latest/candidate",
+            "Not injecting build-snap 'test-snap' because it tracks "
+            "'latest/candidate' on the host, but the build targets "
+            "'latest/stable'.",
+            id="different-channel",
+        ),
+        pytest.param(
+            "test-snap@latest/candidate",
+            "latest/stable",
+            "latest/stable",
+            "Not injecting build-snap 'test-snap@latest/candidate' because it "
+            "tracks 'latest/stable' on the host, but the build targets "
+            "'latest/candidate'.",
+            id="pinned-to-a-different-channel",
+        ),
+        pytest.param(
+            "test-snap",
+            "latest/stable",
+            "",
+            "Not injecting build-snap 'test-snap' because the host's "
+            "copy has no tracking info.",
+            id="host-not-tracking",
+        ),
+    ],
+)
+def test_enqueue_build_snap_defers_when_host_channel_differs(
+    provider_service,
+    mocker,
+    monkeypatch,
+    snap_entry,
+    store_channel,
+    host_channel,
+    expected_debug,
+    emitter,
+):
+    """Don't inject when the host tracks a different channel."""
+    mocker.patch(
+        "craft_parts.packages.snaps._get_store_snap_info",
+        return_value=_store_snap_payload(store_channel),
+    )
+    mocker.patch(
+        "craft_parts.packages.snaps._get_local_snap_info",
+        return_value=_local_snap_payload(host_channel),
+    )
+
+    assert not provider_service.enqueue_build_snap(snap_entry)
+    assert provider_service.snaps == []
+    emitter.assert_debug(expected_debug)
+
+
+def test_enqueue_build_snap_defers_when_snap_not_installed(
+    provider_service, mocker, emitter
+):
+    """Don't inject when the snap isn't on the host."""
+    mocker.patch(
+        "craft_parts.packages.snaps._get_store_snap_info",
+        return_value=_store_snap_payload("latest/stable"),
+    )
+    mocker.patch(
+        "craft_parts.packages.snaps._get_local_snap_info",
+        return_value=None,
+    )
+
+    assert not provider_service.enqueue_build_snap("test-snap")
+    assert provider_service.snaps == []
+    emitter.assert_debug(
+        "Not injecting build-snap 'test-snap' because it is not installed on the host."
+    )
+
+
+def test_enqueue_build_snap_defers_when_snap_not_available(
+    provider_service, mocker, emitter
+):
+    """Don't inject if the snap isn't available in the store."""
+    mocker.patch(
+        "craft_parts.packages.snaps._get_store_snap_info",
+        side_effect=requests.exceptions.HTTPError(response=mock.Mock(status_code=404)),
+    )
+
+    assert not provider_service.enqueue_build_snap("test-snap")
+    assert provider_service.snaps == []
+    emitter.assert_debug(
+        "Not injecting build-snap 'test-snap' because it is not available in the store."
+    )
+
+
+def test_enqueue_build_snap_defers_when_store_query_fails(
+    provider_service, mocker, emitter
+):
+    """Don't inject if the snapd is unavailable."""
+    mocker.patch(
+        "craft_parts.packages.snaps._get_store_snap_info",
+        side_effect=requests.exceptions.ConnectionError("snapd socket missing"),
+    )
+
+    assert not provider_service.enqueue_build_snap("test-snap")
+    assert provider_service.snaps == []
+    emitter.assert_debug(
+        "Not injecting build-snap 'test-snap' because querying snapd failed",
+        regex=True,
+    )
+
+
+def test_enqueue_build_snap_defers_when_local_query_fails(
+    provider_service, mocker, emitter
+):
+    """Don't inject when snapd can't reach the store."""
+    mocker.patch(
+        "craft_parts.packages.snaps._get_store_snap_info",
+        return_value=_store_snap_payload("latest/stable"),
+    )
+    mocker.patch(
+        "craft_parts.packages.snaps._get_local_snap_info",
+        side_effect=SnapdConnectionError(snap_name="test-snap", url="http+unix://x"),
+    )
+
+    assert not provider_service.enqueue_build_snap("test-snap")
+    assert provider_service.snaps == []
+    emitter.assert_debug(
+        "Not injecting build-snap 'test-snap' because querying snapd failed",
+        regex=True,
+    )
+
+
+def test_enqueue_build_snap_defers_on_arch_mismatch(
+    provider_service, mocker, monkeypatch, fake_services, emitter
+):
+    """Don't inject on an architecture mismatch."""
+    mocker.patch(
+        "craft_parts.packages.snaps._get_store_snap_info",
+        return_value=_store_snap_payload("latest/stable"),
+    )
+    mocker.patch(
+        "craft_parts.packages.snaps._get_local_snap_info",
+        return_value=_local_snap_payload("latest/stable"),
+    )
+    monkeypatch.setattr(
+        craft_platforms.DebianArchitecture,
+        "from_host",
+        lambda: craft_platforms.DebianArchitecture.RISCV64,
+    )
+    monkeypatch.setattr(
+        fake_services.get("config"),
+        "get",
+        lambda item: "amd64" if item == "build_on" else None,
+    )
+
+    assert not provider_service.enqueue_build_snap("test-snap")
+    assert provider_service.snaps == []
+    emitter.assert_debug(
+        "Not injecting build-snap 'test-snap' because the host architecture "
+        "does not match the build-on architecture."
+    )
+
+
+def test_setup_build_snaps_collects_build_snaps(provider_service, mocker):
+    project = provider_service._project
+    project.parts["some-part"]["build-snaps"] = ["tool-a", "tool-b@latest/edge"]
+    enqueue = mocker.patch.object(
+        provider_service, "enqueue_build_snap", return_value=False
+    )
+
+    provider_service._setup_build_snaps()
+
+    assert [call.args[0] for call in enqueue.call_args_list] == [
+        "tool-a",
+        "tool-b@latest/edge",
+    ]
+
+
+def test_setup_build_snaps_dedupe(provider_service, mocker, emitter):
+    """Dedupe build snaps listed in multiple parts."""
+    project = provider_service._project
+    project.parts["some-part"]["build-snaps"] = ["tool-a"]
+    project.parts["other-part"] = {"build-snaps": ["tool-a", "tool-b"]}
+    enqueue = mocker.patch.object(
+        provider_service, "enqueue_build_snap", return_value=True
+    )
+
+    provider_service._setup_build_snaps()
+
+    assert [call.args[0] for call in enqueue.call_args_list] == ["tool-a", "tool-b"]
+    emitter.assert_progress("Using build snap 'tool-a' from the host.", permanent=True)
+
+
+def test_setup_build_snaps_includes_app_candidates(
+    app_metadata, fake_services, tmp_path, mocker
+):
+    """Add build snaps declared by an application."""
+
+    class ContentProviderService(provider.ProviderService):
+        def _app_build_snap_candidates(self) -> list[str]:
+            return ["content-provider-snap"]
+
+    service = ContentProviderService(app_metadata, fake_services, work_dir=tmp_path)
+    enqueue = mocker.patch.object(service, "enqueue_build_snap", return_value=False)
+
+    service._setup_build_snaps()
+
+    assert "content-provider-snap" in [call.args[0] for call in enqueue.call_args_list]
+
+
+def test_enqueue_snap_injection_does_not_enqueue_twice(provider_service, monkeypatch):
+    """Dedupe all injected snaps."""
+    monkeypatch.setattr(
+        "snap_http.http.get",
+        mock.Mock(return_value=_host_snap_response("test-snap")),
+    )
+
+    assert provider_service.enqueue_snap_injection("test-snap")
+    assert provider_service.enqueue_snap_injection("test-snap")
+
+    assert provider_service.snaps == [
+        Snap(name="test-snap", channel=None, classic=False)
+    ]
+
+
+def test_setup_build_snaps_skips_when_project_unconfigured(provider_service, mocker):
+    """Don't inject build snaps when the project is unconfigured."""
+    project_service = provider_service._services.get("project")
+    mocker.patch.object(type(project_service), "is_configured", new=False)
+    enqueue = mocker.patch.object(provider_service, "enqueue_build_snap")
+
+    provider_service._setup_build_snaps()
+
+    enqueue.assert_not_called()
+
+
+def test_setup_enqueues_build_snaps(provider_service, mocker, emitter):
+    """setup() enqueues part build-snaps and announces the reused ones."""
+    project = provider_service._project
+    project.parts["some-part"]["build-snaps"] = ["tool-a"]
+    enqueue = mocker.patch.object(
+        provider_service, "enqueue_build_snap", return_value=True
+    )
+
+    provider_service.setup()
+
+    assert [call.args[0] for call in enqueue.call_args_list] == ["tool-a"]
+    emitter.assert_progress("Using build snap 'tool-a' from the host.", permanent=True)

@@ -431,3 +431,4 @@ explicit = true
 
 [tool.uv.sources]
 python-apt = { index = "python-apt-wheels" }
+craft-parts = { git = "https://github.com/canonical/craft-parts.git", branch = "work/SNAPCRAFT-898/normalize-snap-channel" }
