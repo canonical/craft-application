@@ -16,6 +16,7 @@
 """Configuration for craft-application integration tests."""
 
 import atexit
+import http
 import os
 import pathlib
 import sys
@@ -23,6 +24,7 @@ import tempfile
 from unittest import mock
 
 import craft_platforms
+import lazr.restfulclient.errors
 import pytest
 from craft_application import launchpad
 from craft_application.services import provider, remotebuild
@@ -60,7 +62,12 @@ def provider_service(app_metadata, fake_services):
 def anonymous_remote_build_service(default_app_metadata):
     """Provider service with install snap disabled for integration tests"""
     service = remotebuild.RemoteBuildService(default_app_metadata, services=mock.Mock())
-    service.lp = launchpad.Launchpad.anonymous("testcraft")
+    try:
+        service.lp = launchpad.Launchpad.anonymous("testcraft")
+    except lazr.restfulclient.errors.HTTPError as exc:
+        if exc.response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR:
+            pytest.skip(f"Launchpad returned {exc.response.status}")
+        raise
     return service
 
 
