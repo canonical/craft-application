@@ -118,6 +118,67 @@ def test_ensure_project_new(remote_build_service, mocker):
     remote_build_service._ensure_project()
 
 
+@pytest.mark.parametrize("project_name", [None, "custom-project"])
+def test_resume_builds_uses_project_repository(
+    remote_build_service,
+    mock_project_entry,
+    mock_git_repository,
+    monkeypatch,
+    project_name,
+):
+    """Recover a repository using the project it was created in."""
+    if project_name is not None:
+        mock_project_entry.name = project_name
+        remote_build_service.set_project(project_name)
+
+    name = "testcraft-buildtest"
+    expected_path = (
+        f"~{remote_build_service.lp.username}/{mock_project_entry.name}/+git/{name}"
+    )
+
+    def lookup_repository(*, path):
+        return mock_git_repository if path == expected_path else None
+
+    repository_get = mock.Mock(side_effect=lookup_repository)
+    monkeypatch.setattr(
+        remote_build_service.lp.lp.git_repositories,
+        "getByPath",
+        repository_get,
+        raising=False,
+    )
+    recipe = mock.Mock(spec=launchpad.models.SnapRecipe)
+    recipe.get_builds.return_value = [mock.sentinel.build]
+    monkeypatch.setattr(
+        remote_build_service, "_get_recipe", mock.Mock(return_value=recipe)
+    )
+
+    assert remote_build_service.resume_builds(name) == [mock.sentinel.build]
+
+    repository_get.assert_called_once_with(path=expected_path)
+    recipe.get_builds.assert_called_once_with()
+
+
+def test_get_repository_without_project(
+    remote_build_service, mock_git_repository, monkeypatch
+):
+    """Keep personal repository lookups working when no project is set."""
+    remote_build_service._name = "testcraft-buildtest"
+    repository_get = mock.Mock(return_value=mock_git_repository)
+    monkeypatch.setattr(
+        remote_build_service.lp.lp.git_repositories,
+        "getByPath",
+        repository_get,
+        raising=False,
+    )
+
+    repository = remote_build_service._get_repository()
+
+    assert isinstance(repository, launchpad.models.GitRepository)
+    repository_get.assert_called_once_with(
+        path="~craft_test_user/+git/testcraft-buildtest"
+    )
+
+
 @pytest.mark.parametrize(
     ("information_type", "expected"),
     [

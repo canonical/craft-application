@@ -363,7 +363,11 @@ class RemoteBuildService(base.AppService):
 
     def _get_repository(self) -> launchpad.models.GitRepository:
         """Get an existing repository on Launchpad."""
-        return self.lp.get_repository(name=self._name, owner=self.lp.username)
+        return self.lp.get_repository(
+            name=self._name,
+            owner=self.lp.username,
+            project=self._lp_project.name if self._lp_project else None,
+        )
 
     def _ensure_recipe(
         self,
