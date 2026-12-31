@@ -40,6 +40,8 @@ Bug fixes
   architecture doesn't match the build-on architecture.
 - A project whose ``adopt-info`` key names a part that isn't defined in ``parts``
   now raises a validation error.
+- The linter service now keeps the results of each stage it runs, so a post-lint
+  run no longer discards the pre-lint results and ``summary()`` covers both.
 
 Documentation
 =============
